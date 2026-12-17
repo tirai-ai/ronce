@@ -20,7 +20,7 @@ import { SettingsPage } from "@/pages/settings";
 
 async function ensureSession(qc: QueryClient) {
   // Cheap session probe; /auth/me is the source of truth.
-  const me = await qc.fetchQuery({
+  const me = await qc.query({
     queryKey: ["me"],
     queryFn: async () => {
       try {

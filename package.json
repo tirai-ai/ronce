@@ -2,7 +2,7 @@
   "name": "ronce",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.22.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green -k \"pnpm run dev:api\" \"pnpm run dev:web\"",
     "dev:api": "RONCE_SECURE_COOKIES=false RONCE_BOOTSTRAP_SECRET=dev-bootstrap-secret RONCE_DB=data/dev.db air",
@@ -12,6 +12,6 @@
     "lint": "golangci-lint run ./..."
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^10.1.0"
   }
 }

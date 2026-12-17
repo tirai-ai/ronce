@@ -20,7 +20,7 @@ export function LoginPage() {
     if (setupRequired) navigate({ to: "/setup" });
   }, [setupRequired, navigate]);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     login.mutate(
       { username, password },
