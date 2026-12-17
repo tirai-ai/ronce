@@ -48,6 +48,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 import type {
   APIToken,
   AuditEvent,
@@ -64,21 +65,38 @@ export function SettingsPage() {
   const isAdmin = me?.user?.role === "admin";
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6 px-6 py-7">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground">
-          {me?.user?.username ?? me?.actor.name} · role {me?.user?.role}
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {me?.user?.username ?? me?.actor.name} · role:{" "}
+          <span className="font-mono">{me?.user?.role}</span>
         </p>
       </div>
       <Tabs defaultValue="account">
-        <TabsList>
-          <TabsTrigger value="account">Account</TabsTrigger>
-          {isAdmin && <TabsTrigger value="users">Users</TabsTrigger>}
-          {isAdmin && <TabsTrigger value="tokens">API tokens</TabsTrigger>}
-          <TabsTrigger value="kinds">Kinds</TabsTrigger>
-          <TabsTrigger value="data">Import / export</TabsTrigger>
-          <TabsTrigger value="audit">Audit log</TabsTrigger>
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent p-0 pb-2">
+          <TabsTrigger value="account" className={tabTrigger}>
+            Account
+          </TabsTrigger>
+          {isAdmin && (
+            <TabsTrigger value="users" className={tabTrigger}>
+              Users
+            </TabsTrigger>
+          )}
+          {isAdmin && (
+            <TabsTrigger value="tokens" className={tabTrigger}>
+              API tokens
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="kinds" className={tabTrigger}>
+            Kinds
+          </TabsTrigger>
+          <TabsTrigger value="data" className={tabTrigger}>
+            Import / export
+          </TabsTrigger>
+          <TabsTrigger value="audit" className={tabTrigger}>
+            Audit log
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="account" className="pt-4">
           <AccountTab />
@@ -106,6 +124,11 @@ export function SettingsPage() {
     </div>
   );
 }
+
+const tabTrigger = cn(
+  "h-auto flex-none rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground",
+  "hover:text-foreground data-[state=active]:bg-accent data-[state=active]:text-foreground data-[state=active]:shadow-none",
+);
 
 function AccountTab() {
   const navigate = useNavigate();

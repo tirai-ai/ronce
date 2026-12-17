@@ -6,17 +6,41 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
+import * as v from "valibot";
 
 import { AppShell } from "@/components/app-shell";
 import { api } from "@/lib/api";
 import { LoginPage } from "@/pages/login";
 import { SetupPage } from "@/pages/setup";
 import { DashboardPage } from "@/pages/dashboard";
-import { InventoryPage } from "@/pages/inventory";
+import { ENVS, InventoryPage, STATUSES } from "@/pages/inventory";
 import { ResourceDetailPage } from "@/pages/resource-detail";
 import { TopologyPage } from "@/pages/topology";
 import { ImpactPage } from "@/pages/impact";
 import { SettingsPage } from "@/pages/settings";
+
+// Enum-ish search param that tolerates bad values: anything outside the
+// allowed list is dropped to undefined instead of failing validation, so a
+// hand-edited or stale URL never breaks navigation.
+const optEnum = <const T extends readonly string[]>(opts: T) =>
+  v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((s): T[number] | undefined =>
+        typeof s === "string" && (opts as readonly string[]).includes(s)
+          ? (s as T[number])
+          : undefined,
+      ),
+    ),
+  );
+
+const inventorySearch = v.object({
+  q: v.optional(v.string()),
+  kind: v.optional(v.string()),
+  environment: optEnum(ENVS),
+  status: optEnum(STATUSES),
+  owner: v.optional(v.string()),
+});
 
 async function ensureSession(qc: QueryClient) {
   // Cheap session probe; /auth/me is the source of truth.
@@ -65,6 +89,7 @@ export function buildRouter(queryClient: QueryClient) {
   const inventoryRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/inventory",
+    validateSearch: (search) => v.parse(inventorySearch, search),
     component: InventoryPage,
   });
   const resourceRoute = createRoute({

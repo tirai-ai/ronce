@@ -43,3 +43,24 @@ export function KindBadge({ kind }: { kind: string }) {
     </Badge>
   );
 }
+
+// Same hues as kindColors, exposed for charts/bars (mono text + filled bar).
+export const kindTones: Record<string, { text: string; bar: string }> = {
+  provider: { text: "text-violet-500", bar: "bg-violet-500/80" },
+  region: { text: "text-violet-400", bar: "bg-violet-400/80" },
+  site: { text: "text-fuchsia-500", bar: "bg-fuchsia-500/80" },
+  network: { text: "text-sky-500", bar: "bg-sky-500/80" },
+  subnet: { text: "text-sky-400", bar: "bg-sky-400/80" },
+  server: { text: "text-blue-500", bar: "bg-blue-500/80" },
+  vm: { text: "text-cyan-500", bar: "bg-cyan-500/80" },
+  cluster: { text: "text-indigo-500", bar: "bg-indigo-500/80" },
+  container: { text: "text-teal-500", bar: "bg-teal-500/80" },
+  application: { text: "text-green-500", bar: "bg-green-500/80" },
+  service: { text: "text-emerald-500", bar: "bg-emerald-500/80" },
+  database: { text: "text-orange-500", bar: "bg-orange-500/80" },
+  load_balancer: { text: "text-rose-500", bar: "bg-rose-500/80" },
+  dns_record: { text: "text-pink-500", bar: "bg-pink-500/80" },
+  storage: { text: "text-amber-500", bar: "bg-amber-500/80" },
+  backup: { text: "text-lime-500", bar: "bg-lime-500/80" },
+  firewall: { text: "text-red-500", bar: "bg-red-500/80" },
+};

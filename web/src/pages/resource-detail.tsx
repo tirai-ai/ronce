@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ArrowDownLeft, ArrowUpRight, History, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import {
@@ -39,6 +39,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 import type { AuditEvent, Kind, NeighborResult, Page, Relationship, Resource } from "@/lib/types";
 
 export function ResourceDetailPage() {
@@ -74,106 +75,158 @@ export function ResourceDetailPage() {
   if (!resource) return null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">{resource.name}</h1>
+    <div className="mx-auto max-w-6xl space-y-6 px-6 py-7">
+      {/* Breadcrumb */}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Link to="/inventory" className="hover:text-foreground">
+          Inventory
+        </Link>
+        <span>/</span>
+        <span className="font-mono">{resource.id}</span>
+      </div>
+
+      {/* Hero header */}
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-6 lg:flex-row lg:items-start">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight">{resource.name}</h1>
             <KindBadge kind={resource.kind} />
             <StatusBadge status={resource.status} />
           </div>
           <p className="text-sm text-muted-foreground">
             {resource.description || "No description"}
           </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1 font-mono text-xs text-muted-foreground">
             <span>
-              id <code className="font-mono">{resource.id}</code>
+              env: <strong className="text-foreground">{resource.environment || "—"}</strong>
             </span>
-            <span>env {resource.environment || "—"}</span>
-            <span>owner {resource.owner || "—"}</span>
-            <span>criticality {resource.criticality || "—"}</span>
-            <span>source {resource.source}</span>
-            <span>v{resource.version}</span>
             <span>
-              verified{" "}
-              {resource.verified_at ? new Date(resource.verified_at).toLocaleDateString() : "never"}
+              owner: <strong className="text-foreground">{resource.owner || "—"}</strong>
+            </span>
+            <span>
+              criticality:{" "}
+              <strong
+                className={cn(
+                  resource.criticality === "high" && "text-amber-500",
+                  "text-foreground",
+                )}
+              >
+                {resource.criticality || "—"}
+              </strong>
+            </span>
+            <span>
+              source: <strong className="text-foreground">{resource.source}</strong>
+            </span>
+            <span>
+              version: <strong className="text-foreground">v{resource.version}</strong>
+            </span>
+            <span>
+              verified:{" "}
+              <strong className="text-foreground">
+                {resource.verified_at
+                  ? new Date(resource.verified_at).toLocaleDateString()
+                  : "never"}
+              </strong>
             </span>
           </div>
           {(resource.tags ?? []).length > 0 && (
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5 pt-1">
               {resource.tags.map((t) => (
-                <Badge key={t} variant="secondary" className="text-xs">
+                <Badge
+                  key={t}
+                  variant="secondary"
+                  className="rounded-md font-mono text-xs font-normal text-muted-foreground"
+                >
                   {t}
                 </Badge>
               ))}
             </div>
           )}
         </div>
-        {canWrite && (
-          <div className="flex gap-2">
-            <EditResourceDialog resource={resource} />
-            <RetireResourceButton resource={resource} />
-          </div>
-        )}
+
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/impact" search={{ resource: resource.id }}>
+              Blast radius
+            </Link>
+          </Button>
+          {canWrite && (
+            <>
+              <EditResourceDialog resource={resource} />
+              <RetireResourceButton resource={resource} />
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-base">Relationships</CardTitle>
-              <CardDescription>Directed edges: source →kind→ target</CardDescription>
-            </div>
-            {canWrite && <AddRelationshipDialog resourceId={resource.id} />}
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {(neighbors?.edges ?? []).map((e) => (
-              <RelRow key={e.id} rel={e} selfId={resource.id} names={names} canWrite={canWrite} />
-            ))}
-            {(neighbors?.edges ?? []).length === 0 && (
-              <p className="text-sm text-muted-foreground">No relationships yet.</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">Properties</CardTitle>
-            <CardDescription>
-              Generic facts only — credentials and secrets are rejected server-side.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <pre className="max-h-96 overflow-auto rounded-md bg-muted p-4 font-mono text-xs">
-              {JSON.stringify(resource.properties ?? {}, null, 2)}
-            </pre>
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <History className="size-4" /> Change history
-            </CardTitle>
-            <CardDescription>Audit events for this resource</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {(history ?? []).map((h) => (
-              <div key={h.id} className="flex items-baseline gap-3 text-sm">
-                <Badge variant="outline" className="font-mono text-xs">
-                  {h.action}
-                </Badge>
-                <span className="text-muted-foreground">
-                  {new Date(h.created_at).toLocaleString()}
-                </span>
-                <span className="text-muted-foreground">by {h.actor_name}</span>
+      {/* 2-column content */}
+      <div className="grid gap-6 lg:grid-cols-5">
+        <div className="space-y-6 lg:col-span-3">
+          <Card>
+            <CardHeader className="flex-row items-center justify-between border-b border-border pb-4">
+              <div>
+                <CardTitle className="text-sm">Relationships</CardTitle>
+                <CardDescription className="text-xs">
+                  Directed edges: source → kind → target
+                </CardDescription>
               </div>
-            ))}
-            {(history ?? []).length === 0 && (
-              <p className="text-sm text-muted-foreground">No recorded changes.</p>
-            )}
-          </CardContent>
-        </Card>
+              {canWrite && <AddRelationshipDialog resourceId={resource.id} />}
+            </CardHeader>
+            <CardContent className="space-y-2 p-5">
+              {(neighbors?.edges ?? []).map((e) => (
+                <RelRow key={e.id} rel={e} selfId={resource.id} names={names} canWrite={canWrite} />
+              ))}
+              {(neighbors?.edges ?? []).length === 0 && (
+                <p className="text-sm text-muted-foreground">No relationships yet.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle className="text-sm">Change history</CardTitle>
+              <CardDescription className="text-xs">
+                Immutable audit events for this resource
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 p-5">
+              {(history ?? []).map((h) => (
+                <div key={h.id} className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <Badge variant="outline" className="font-mono">
+                      {h.action}
+                    </Badge>
+                    <span className="text-muted-foreground">
+                      by <strong className="text-foreground">{h.actor_name}</strong>
+                    </span>
+                  </div>
+                  <span className="font-mono text-muted-foreground">
+                    {new Date(h.created_at).toLocaleString()}
+                  </span>
+                </div>
+              ))}
+              {(history ?? []).length === 0 && (
+                <p className="text-sm text-muted-foreground">No recorded changes.</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="lg:col-span-2">
+          <Card>
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle className="text-sm">Properties</CardTitle>
+              <CardDescription className="text-xs">
+                Generic facts only — secrets rejected server-side.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-4">
+              <pre className="max-h-96 overflow-auto rounded-lg border border-border bg-muted/60 p-4 font-mono text-xs leading-relaxed">
+                {JSON.stringify(resource.properties ?? {}, null, 2)}
+              </pre>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );
@@ -205,43 +258,49 @@ function RelRow({
   const other = names.get(otherId);
 
   return (
-    <div className="flex items-center gap-2 text-sm">
-      {outgoing ? (
-        <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
-      ) : (
-        <ArrowDownLeft className="size-4 shrink-0 text-muted-foreground" />
-      )}
-      <Badge variant="outline" className="shrink-0 font-mono text-xs">
-        {rel.kind}
-      </Badge>
-      {other ? (
-        <>
-          <Link
-            to="/resources/$id"
-            params={{ id: other.id }}
-            className="font-medium hover:underline"
-          >
-            {other.name}
-          </Link>
-          <KindBadge kind={other.kind} />
-          <StatusBadge status={other.status} />
-        </>
-      ) : (
-        <code className="text-xs text-muted-foreground">{otherId}</code>
-      )}
-      <span className="flex-1" />
-      <span className="text-xs text-muted-foreground">{rel.source}</span>
-      {canWrite && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-6"
-          onClick={() => del.mutate()}
-          disabled={del.isPending}
+    <div className="flex items-center justify-between gap-2 text-sm">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span
+          className={cn(
+            "shrink-0 font-mono text-xs",
+            outgoing ? "text-indigo-500" : "text-emerald-500",
+          )}
         >
-          <Trash2 className="size-3.5 text-muted-foreground" />
-        </Button>
-      )}
+          {outgoing ? "→ OUT" : "← IN"}
+        </span>
+        <Badge variant="outline" className="shrink-0 font-mono text-xs font-normal">
+          {rel.kind}
+        </Badge>
+        {other ? (
+          <>
+            <Link
+              to="/resources/$id"
+              params={{ id: other.id }}
+              className="truncate font-medium hover:underline"
+            >
+              {other.name}
+            </Link>
+            <KindBadge kind={other.kind} />
+            <StatusBadge status={other.status} />
+          </>
+        ) : (
+          <code className="truncate text-xs text-muted-foreground">{otherId}</code>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="font-mono text-xs text-muted-foreground">{rel.source}</span>
+        {canWrite && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            onClick={() => del.mutate()}
+            disabled={del.isPending}
+          >
+            <Trash2 className="size-3.5 text-muted-foreground" />
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

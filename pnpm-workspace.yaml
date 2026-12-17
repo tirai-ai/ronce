@@ -26,3 +26,14 @@ minimumReleaseAgeExclude:
   - '@typescript/typescript-win32-x64@7.1.2'
   - lucide-react@1.94.0
   - typescript@7.1.2
+permissions:
+  '@tanstack/react-router':
+    skills: [migrate-from-react-router, react-router, router-query]
+skills:
+  dirs:
+    - .agent/skills
+    - .agents/skills
+    - .claude/skills
+    - .cursor/skills
+    - .gemini/skills
+    - .github/skills

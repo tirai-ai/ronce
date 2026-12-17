@@ -1,12 +1,9 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { Zap } from "lucide-react";
 import { KindBadge, StatusBadge } from "@/components/badges";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -16,19 +13,30 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api, qs } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { AnalysisResult, Page, Resource } from "@/lib/types";
 
 export function ImpactPage() {
-  const [query, setQuery] = useState("");
+  const search = useSearch({ strict: false }) as { resource?: string };
   const [selected, setSelected] = useState<Resource | null>(null);
   const [depth, setDepth] = useState(5);
   const [includeContains, setIncludeContains] = useState(false);
 
-  const { data: candidates } = useQuery({
-    queryKey: ["impact-candidates", query],
-    queryFn: async () =>
-      (await api.get<Page<Resource>>("/resources" + qs({ q: query, limit: 20 }))).data,
+  const { data: all } = useQuery({
+    queryKey: ["resources-all"],
+    queryFn: async () => (await api.get<Page<Resource>>("/resources" + qs({ limit: 500 }))).data,
   });
+
+  // Deep-link: /impact?resource=<id> preselects the target.
+  const { data: preselect } = useQuery({
+    queryKey: ["resources", search.resource],
+    queryFn: async () => (await api.get<{ data: Resource }>(`/resources/${search.resource}`)).data,
+    enabled: !!search.resource,
+  });
+
+  useEffect(() => {
+    if (preselect) setSelected(preselect);
+  }, [preselect]);
 
   const { data: impact, isFetching } = useQuery({
     queryKey: ["blast-radius", selected?.id, depth, includeContains],
@@ -42,60 +50,68 @@ export function ImpactPage() {
     enabled: !!selected,
   });
 
+  const kindCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of impact?.nodes ?? []) m.set(n.resource.kind, (m.get(n.resource.kind) ?? 0) + 1);
+    return [...m.entries()].toSorted((a, b) => b[1] - a[1]);
+  }, [impact]);
+
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6 px-6 py-7">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Impact analysis</h1>
-        <p className="text-sm text-muted-foreground">
-          Potential impact, not predicted outage — redundancy and failover are not modeled.
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Potential blast radius across dependency edges — redundancy and failover are not modeled.
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-80">
-          <Input
-            placeholder="Pick a resource…"
-            value={selected ? selected.name : query}
-            onChange={(e) => {
-              setSelected(null);
-              setQuery(e.target.value);
-            }}
-          />
-          {!selected && query && (
-            <div className="absolute top-full z-10 mt-1 max-h-56 w-full overflow-auto rounded-md border border-border bg-popover shadow-md">
-              {(candidates ?? []).map((c) => (
-                <button
-                  key={c.id}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
-                  onClick={() => setSelected(c)}
-                >
-                  <KindBadge kind={c.kind} />
-                  {c.name}
-                </button>
+      {/* Simulator controls */}
+      <div className="flex flex-wrap items-end gap-4 rounded-xl border border-border bg-card p-4">
+        <div className="min-w-60 flex-1">
+          <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            Target resource
+          </label>
+          <Select
+            value={selected?.id ?? ""}
+            onValueChange={(v) => setSelected((all ?? []).find((r) => r.id === v) ?? null)}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Pick a resource…" />
+            </SelectTrigger>
+            <SelectContent>
+              {(all ?? []).map((r) => (
+                <SelectItem key={r.id} value={r.id}>
+                  {r.name} ({r.kind})
+                </SelectItem>
               ))}
-            </div>
-          )}
+            </SelectContent>
+          </Select>
         </div>
-        <Select value={String(depth)} onValueChange={(v) => setDepth(Number(v))}>
-          <SelectTrigger className="w-32">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {[1, 2, 3, 4, 5, 6, 8, 10].map((d) => (
-              <SelectItem key={d} value={String(d)}>
-                depth {d}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="flex items-center gap-2">
+        <div>
+          <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            Max depth
+          </label>
+          <Select value={String(depth)} onValueChange={(v) => setDepth(Number(v))}>
+            <SelectTrigger className="w-32 font-mono">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[1, 2, 3, 4, 5, 6, 8, 10].map((d) => (
+                <SelectItem key={d} value={String(d)}>
+                  depth {d}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center gap-2 pb-2">
           <Checkbox
             id="contains"
             checked={includeContains}
             onCheckedChange={(v) => setIncludeContains(v === true)}
           />
-          <Label htmlFor="contains" className="text-sm font-normal">
-            include contains (site/provider outage)
+          <Label htmlFor="contains" className="text-xs font-normal text-muted-foreground">
+            Include <code className="font-mono">contains</code> (site/provider outage)
           </Label>
         </div>
       </div>
@@ -105,72 +121,108 @@ export function ImpactPage() {
       )}
 
       {selected && impact && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Zap className="size-4 text-amber-500" />
-              Blast radius of{" "}
-              <Link
-                to="/resources/$id"
-                params={{ id: selected.id }}
-                className="font-semibold hover:underline"
-              >
-                {selected.name}
-              </Link>
-            </CardTitle>
-            <CardDescription>
-              {(impact.nodes ?? []).length} resource
-              {(impact.nodes ?? []).length === 1 ? "" : "s"} potentially affected
-              {impact.truncated ? " (truncated — partial set)" : ""}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex flex-wrap gap-1">
-              {(impact.kinds ?? []).map((k) => (
-                <Badge key={k} variant="secondary" className="font-mono text-xs">
-                  {k}
-                </Badge>
-              ))}
+        <>
+          {/* Blast radius summary banner */}
+          <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/[0.08] via-transparent to-transparent p-5">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500 ring-1 ring-amber-500/30">
+                  <Zap className="size-5" />
+                </div>
+                <div>
+                  <div className="text-sm text-muted-foreground">
+                    Blast radius of{" "}
+                    <Link
+                      to="/resources/$id"
+                      params={{ id: selected.id }}
+                      className="font-semibold text-foreground hover:underline"
+                    >
+                      {selected.name}
+                    </Link>
+                  </div>
+                  <div className="mt-0.5 text-2xl font-semibold tracking-tight">
+                    {(impact.nodes ?? []).length} resource
+                    {(impact.nodes ?? []).length === 1 ? "" : "s"} potentially affected
+                    {impact.truncated ? " (truncated)" : ""}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {kindCounts.map(([k, n]) => (
+                  <span key={k} className="flex items-center gap-1">
+                    <KindBadge kind={k} />
+                    <span className="font-mono text-xs text-muted-foreground">({n})</span>
+                  </span>
+                ))}
+              </div>
             </div>
-            <div className="space-y-1.5">
-              {(impact.nodes ?? []).map((n) => (
-                <div
-                  key={n.resource.id}
-                  className="flex items-center gap-3 rounded-md border border-border px-3 py-2 text-sm"
-                  style={{ marginLeft: `${Math.min(n.depth, 5) * 16}px` }}
-                >
-                  <Badge variant="outline" className="font-mono text-xs">
+          </div>
+
+          {/* Tiered depth tree */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              <span>Propagation tiers</span>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            {(impact.nodes ?? []).map((n) => (
+              <div
+                key={n.resource.id}
+                className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4"
+                style={{ marginLeft: `${Math.min(Math.max(n.depth - 1, 0), 5) * 24}px` }}
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={cn(
+                      "rounded-md px-2 py-1 font-mono text-xs font-semibold ring-1",
+                      n.depth === 1
+                        ? "bg-amber-500/15 text-amber-500 ring-amber-500/30"
+                        : "bg-zinc-500/15 text-zinc-400 ring-zinc-500/30",
+                    )}
+                  >
                     d{n.depth}
-                  </Badge>
+                  </span>
                   <KindBadge kind={n.resource.kind} />
                   <Link
                     to="/resources/$id"
                     params={{ id: n.resource.id }}
-                    className="font-medium hover:underline"
+                    className="truncate text-sm font-semibold hover:underline"
                   >
                     {n.resource.name}
                   </Link>
                   <StatusBadge status={n.resource.status} />
-                  <span className="flex-1" />
-                  {n.via && <span className="text-xs text-muted-foreground">via {n.via}</span>}
                 </div>
+                {n.via && (
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                    via <span className="text-indigo-400">{n.via}</span>
+                  </span>
+                )}
+              </div>
+            ))}
+            {(impact.nodes ?? []).length === 0 && (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Nothing depends on {selected.name} — safe to change or retire.
+              </p>
+            )}
+          </div>
+
+          {/* Assumptions */}
+          <div className="rounded-xl border border-border bg-muted/50 p-4 text-xs text-muted-foreground">
+            <div className="mb-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider">
+              Model assumptions
+            </div>
+            <ul className="list-disc space-y-1 pl-4">
+              {(impact.assumptions ?? []).map((a) => (
+                <li key={a}>{a}</li>
               ))}
-              {(impact.nodes ?? []).length === 0 && (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  Nothing depends on {selected.name} — safe to change or retire.
-                </p>
-              )}
-            </div>
-            <div className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
-              <div className="mb-1 font-medium uppercase tracking-wide">Assumptions</div>
-              <ul className="list-disc space-y-0.5 pl-4">
-                {(impact.assumptions ?? []).map((a) => (
-                  <li key={a}>{a}</li>
-                ))}
-              </ul>
-            </div>
-          </CardContent>
-        </Card>
+            </ul>
+          </div>
+        </>
+      )}
+
+      {!selected && (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          Pick a target resource to compute its blast radius.
+        </p>
       )}
     </div>
   );

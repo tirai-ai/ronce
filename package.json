@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green -k \"pnpm run dev:api\" \"pnpm run dev:web\"",
     "dev:api": "RONCE_SECURE_COOKIES=false RONCE_BOOTSTRAP_SECRET=dev-bootstrap-secret RONCE_DB=data/dev.db air",
-    "dev:web": "pnpm --filter @ronce/web dev",
+    "dev:web": "wait-on http://localhost:8080/healthz && pnpm --filter @ronce/web dev",
     "build": "go build ./... && pnpm --filter @ronce/web build",
     "test": "go test ./...",
     "lint": "golangci-lint run ./..."
   },
   "devDependencies": {
-    "concurrently": "^10.1.0"
+    "concurrently": "^10.1.0",
+    "wait-on": "^9.5.1"
   }
 }

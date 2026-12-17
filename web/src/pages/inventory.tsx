@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,14 +35,15 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 import type { Kind, Resource } from "@/lib/types";
 
-const STATUSES = ["planned", "active", "retired", "unknown"];
-const ENVS = ["production", "staging", "development"];
+export const STATUSES = ["planned", "active", "retired", "unknown"] as const;
+export const ENVS = ["production", "staging", "development"] as const;
 
 export function InventoryPage() {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as Record<string, string>;
+  const search = useSearch({ from: "/app/inventory" });
   const { data: me } = useMe();
   const canWrite = me?.user?.role === "admin" || me?.user?.role === "editor";
 
@@ -57,7 +59,7 @@ export function InventoryPage() {
   const setFilter = (k: string, v: string) => {
     navigate({
       to: "/inventory",
-      search: { ...search, [k]: v || undefined },
+      search: { ...search, [k]: v || undefined } as typeof search,
       replace: true,
     });
   };
@@ -76,22 +78,26 @@ export function InventoryPage() {
     placeholderData: keepPreviousData,
   });
 
+  const envCount = new Set((data?.data ?? []).map((r) => r.environment).filter(Boolean)).size;
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-6xl space-y-5 px-6 py-7">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Inventory</h1>
-          <p className="text-sm text-muted-foreground">{data?.data?.length ?? 0} resources</p>
+          <p className="text-sm text-muted-foreground">
+            {data?.data?.length ?? 0} resources across {envCount || "—"} environments
+          </p>
         </div>
         {canWrite && <CreateResourceDialog kinds={kinds ?? []} />}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2.5">
         <div className="relative min-w-56 flex-1">
-          <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
           <Input
-            className="pl-8"
-            placeholder="Search name, description, owner, tags…"
+            className="border-transparent bg-muted/60 pl-9 focus-visible:border-ring"
+            placeholder="Search name, owner, tags..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -115,24 +121,34 @@ export function InventoryPage() {
           onChange={(v) => setFilter("status", v)}
         />
         <Input
-          className="w-44"
+          className="h-8 w-40 text-xs"
           placeholder="Owner"
           value={filters.owner}
           onChange={(e) => setFilter("owner", e.target.value)}
         />
       </div>
 
-      <div className="rounded-md border border-border">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         <Table>
           <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead className="w-32">Kind</TableHead>
-              <TableHead className="w-32">Environment</TableHead>
-              <TableHead className="w-24">Status</TableHead>
-              <TableHead className="w-36">Owner</TableHead>
-              <TableHead>Tags</TableHead>
-              <TableHead className="w-24 text-right">Source</TableHead>
+            <TableRow className="bg-muted/40 hover:bg-muted/40">
+              <TableHead className="h-auto px-4 py-3 text-xs text-muted-foreground">Name</TableHead>
+              <TableHead className="h-auto w-32 px-4 py-3 text-xs text-muted-foreground">
+                Kind
+              </TableHead>
+              <TableHead className="h-auto w-32 px-4 py-3 text-xs text-muted-foreground">
+                Environment
+              </TableHead>
+              <TableHead className="h-auto w-24 px-4 py-3 text-xs text-muted-foreground">
+                Status
+              </TableHead>
+              <TableHead className="h-auto w-36 px-4 py-3 text-xs text-muted-foreground">
+                Owner
+              </TableHead>
+              <TableHead className="h-auto px-4 py-3 text-xs text-muted-foreground">Tags</TableHead>
+              <TableHead className="h-auto w-24 px-4 py-3 text-right text-xs text-muted-foreground">
+                Source
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -142,7 +158,12 @@ export function InventoryPage() {
                 className="cursor-pointer"
                 onClick={() => navigate({ to: "/resources/$id", params: { id: r.id } })}
               >
-                <TableCell className="font-medium">
+                <TableCell
+                  className={cn(
+                    "px-4 py-3 font-medium",
+                    r.status === "retired" && "text-muted-foreground line-through",
+                  )}
+                >
                   <Link
                     to="/resources/$id"
                     params={{ id: r.id }}
@@ -152,18 +173,30 @@ export function InventoryPage() {
                     {r.name}
                   </Link>
                 </TableCell>
-                <TableCell>
+                <TableCell className="px-4 py-3">
                   <KindBadge kind={r.kind} />
                 </TableCell>
-                <TableCell className="text-muted-foreground">{r.environment || "—"}</TableCell>
-                <TableCell>
+                <TableCell className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                  {r.environment || "—"}
+                </TableCell>
+                <TableCell className="px-4 py-3">
                   <StatusBadge status={r.status} />
                 </TableCell>
-                <TableCell className="text-muted-foreground">{r.owner || "—"}</TableCell>
-                <TableCell className="max-w-48 truncate text-xs text-muted-foreground">
-                  {(r.tags ?? []).join(", ")}
+                <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+                  {r.owner || "—"}
                 </TableCell>
-                <TableCell className="text-right text-xs text-muted-foreground">
+                <TableCell className="max-w-48 space-x-1 px-4 py-3">
+                  {(r.tags ?? []).map((t) => (
+                    <Badge
+                      key={t}
+                      variant="secondary"
+                      className="rounded font-mono text-[11px] font-normal text-muted-foreground"
+                    >
+                      {t}
+                    </Badge>
+                  ))}
+                </TableCell>
+                <TableCell className="px-4 py-3 text-right font-mono text-xs text-muted-foreground">
                   {r.source}
                 </TableCell>
               </TableRow>
@@ -191,12 +224,12 @@ function SelectFilter({
 }: {
   label: string;
   value: string;
-  options: string[];
+  options: readonly string[];
   onChange: (v: string) => void;
 }) {
   return (
     <Select value={value || "__all__"} onValueChange={(v) => onChange(v === "__all__" ? "" : v)}>
-      <SelectTrigger className="w-40">
+      <SelectTrigger size="sm" className="w-40 text-xs">
         <SelectValue placeholder={label} />
       </SelectTrigger>
       <SelectContent>

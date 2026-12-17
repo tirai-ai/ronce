@@ -9,7 +9,7 @@ const apiTarget = process.env.RONCE_API_URL ?? "http://localhost:8080";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { "@": path.resolve(__dirname, "src") },
+    alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
   server: {
     port: 5173,

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import {
   Background,
+  BackgroundVariant,
   Controls,
   Handle,
   MiniMap,
@@ -20,7 +21,6 @@ import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -37,24 +37,41 @@ type RNode = Node<{
   label: string;
   kind: string;
   status: string;
+  meta: string;
 }>;
 
 type LNode = Node<{ label: string }>;
+
+const statusDot: Record<string, string> = {
+  active: "bg-emerald-500",
+  planned: "bg-sky-500",
+  unknown: "bg-amber-500",
+  retired: "bg-zinc-500",
+};
 
 function ResourceNode({ data, selected }: NodeProps<RNode>) {
   return (
     <div
       className={cn(
-        "w-48 rounded-lg border bg-card px-3 py-2 shadow-sm",
-        selected ? "border-primary ring-2 ring-primary/30" : "border-border",
+        "w-48 rounded-xl border bg-card p-3 text-left shadow-md transition",
+        selected
+          ? "border-indigo-500 shadow-lg ring-4 ring-indigo-500/15"
+          : "border-border hover:border-indigo-500/60",
       )}
     >
       <Handle type="target" position={Position.Left} className="!bg-muted-foreground" />
       <Handle type="source" position={Position.Right} className="!bg-muted-foreground" />
-      <div className="truncate text-sm font-medium">{data.label}</div>
-      <div className="mt-1 flex gap-1">
+      <div className="flex items-center justify-between">
+        <span className="truncate text-sm font-semibold">{data.label}</span>
+        <span
+          className={cn("size-2 shrink-0 rounded-full", statusDot[data.status] ?? "bg-zinc-400")}
+        />
+      </div>
+      <div className="mt-1.5 flex items-center gap-1.5">
         <KindBadge kind={data.kind} />
-        <StatusBadge status={data.status} />
+        {data.meta && (
+          <span className="truncate font-mono text-[10px] text-muted-foreground">{data.meta}</span>
+        )}
       </div>
     </div>
   );
@@ -149,6 +166,11 @@ function layerLayout(
   };
 }
 
+const edgeSwatch: Record<string, string> = {
+  depends_on: "bg-indigo-500",
+  backed_up_by: "bg-emerald-500",
+};
+
 export function TopologyPage() {
   const [edgeKind, setEdgeKind] = useState("");
   const [depth, setDepth] = useState(3);
@@ -196,19 +218,39 @@ export function TopologyPage() {
       return next;
     });
 
+  const legendKinds = useMemo(
+    () => [...new Set((data?.edges ?? []).map((e) => e.kind))].toSorted(),
+    [data],
+  );
+
   return (
-    <div className="flex h-[calc(100vh-3rem)] flex-col space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Topology</h1>
-          <p className="text-sm text-muted-foreground">
-            {(data?.nodes ?? []).length} nodes · {(data?.edges ?? []).length} edges
-            {data?.truncated ? " · truncated at limit" : ""}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+    <div className="relative h-[calc(100dvh-3.5rem)] md:h-dvh">
+      {isLoading ? (
+        <Skeleton className="absolute inset-4" />
+      ) : (
+        <ReactFlowProvider>
+          <FlowCanvas
+            topology={data ?? { nodes: [], edges: [], truncated: false, depth }}
+            view={view}
+            kindLayer={kindLayer}
+            visible={visible}
+          />
+        </ReactFlowProvider>
+      )}
+
+      {/* Floating top toolbar */}
+      <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex flex-wrap items-start justify-between gap-3">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-3 rounded-xl border border-border bg-card/90 px-4 py-2 shadow-lg backdrop-blur-md">
+          <div>
+            <h1 className="text-sm font-semibold">Topology</h1>
+            <p className="font-mono text-[11px] text-muted-foreground">
+              {(data?.nodes ?? []).length} nodes · {(data?.edges ?? []).length} edges
+              {data?.truncated ? " · truncated" : ""}
+            </p>
+          </div>
+          <div className="hidden h-6 w-px bg-border sm:block" />
           <Select value={view} onValueChange={(v) => setView(v as "flow" | "layers")}>
-            <SelectTrigger className="w-32">
+            <SelectTrigger size="sm" className="w-28 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -220,7 +262,7 @@ export function TopologyPage() {
             value={root || "__all__"}
             onValueChange={(v) => setRoot(v === "__all__" ? "" : v)}
           >
-            <SelectTrigger className="w-52">
+            <SelectTrigger size="sm" className="w-44 text-xs">
               <SelectValue placeholder="Focus root" />
             </SelectTrigger>
             <SelectContent>
@@ -236,7 +278,7 @@ export function TopologyPage() {
             value={edgeKind || "__all__"}
             onValueChange={(v) => setEdgeKind(v === "__all__" ? "" : v)}
           >
-            <SelectTrigger className="w-44">
+            <SelectTrigger size="sm" className="w-36 text-xs">
               <SelectValue placeholder="Edge kind" />
             </SelectTrigger>
             <SelectContent>
@@ -249,7 +291,7 @@ export function TopologyPage() {
             </SelectContent>
           </Select>
           <Select value={String(depth)} onValueChange={(v) => setDepth(Number(v))}>
-            <SelectTrigger className="w-32" disabled={!root}>
+            <SelectTrigger size="sm" className="w-28 font-mono text-xs" disabled={!root}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -260,35 +302,32 @@ export function TopologyPage() {
               ))}
             </SelectContent>
           </Select>
+          {view === "layers" && (
+            <div className="flex items-center gap-1.5">
+              {LAYER_ORDER.map((l) => (
+                <Badge
+                  key={l}
+                  variant={visible.has(l) ? "default" : "outline"}
+                  className="cursor-pointer font-mono text-[10px] select-none"
+                  onClick={() => toggleLayer(l)}
+                >
+                  {l}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="pointer-events-auto hidden items-center gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 font-mono text-[11px] text-muted-foreground shadow-lg backdrop-blur-md sm:flex">
+          {legendKinds.map((k) => (
+            <span key={k} className="flex items-center gap-1.5">
+              <span className={cn("h-0.5 w-4", edgeSwatch[k] ?? "bg-zinc-400")} />
+              {k}
+            </span>
+          ))}
+          {legendKinds.length === 0 && <span>no edges</span>}
         </div>
       </div>
-      {view === "layers" && (
-        <div className="flex items-center gap-1.5">
-          <span className="mr-1 text-xs text-muted-foreground">bands:</span>
-          {LAYER_ORDER.map((l) => (
-            <Badge
-              key={l}
-              variant={visible.has(l) ? "default" : "outline"}
-              className="cursor-pointer font-mono text-xs select-none"
-              onClick={() => toggleLayer(l)}
-            >
-              {l}
-            </Badge>
-          ))}
-        </div>
-      )}
-      {isLoading ? (
-        <Skeleton className="flex-1" />
-      ) : (
-        <ReactFlowProvider>
-          <FlowCanvas
-            topology={data ?? { nodes: [], edges: [], truncated: false, depth }}
-            view={view}
-            kindLayer={kindLayer}
-            visible={visible}
-          />
-        </ReactFlowProvider>
-      )}
     </div>
   );
 }
@@ -304,7 +343,6 @@ function FlowCanvas({
   kindLayer: Map<string, OSILayer>;
   visible: Set<OSILayer>;
 }) {
-  const navigate = useNavigate();
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -315,7 +353,7 @@ function FlowCanvas({
       id: n.id,
       type: "resource",
       position: { x: 0, y: 0 },
-      data: { label: n.name, kind: n.kind, status: n.status },
+      data: { label: n.name, kind: n.kind, status: n.status, meta: n.environment },
     }));
     const ids = new Set(ns.map((n) => n.id));
     const es: Edge[] = (topology.edges ?? [])
@@ -325,8 +363,15 @@ function FlowCanvas({
         source: e.source_id,
         target: e.target_id,
         label: e.kind,
-        labelStyle: { fontSize: 10 },
+        labelStyle: { fontSize: 10, fontFamily: "JetBrains Mono, monospace" },
+        labelBgStyle: { fill: "transparent" },
         animated: e.kind === "depends_on",
+        style:
+          e.kind === "depends_on"
+            ? { stroke: "#6366f1", strokeWidth: 2 }
+            : e.kind === "backed_up_by"
+              ? { stroke: "#10b981" }
+              : undefined,
       }));
     const apply = (g: { nodes: Node[]; edges: Edge[] }) => {
       if (!alive) return;
@@ -352,53 +397,94 @@ function FlowCanvas({
     [topology, selected],
   );
 
+  const selectedEdgeCount = useMemo(
+    () =>
+      selected
+        ? (topology.edges ?? []).filter((e) => e.source_id === selected || e.target_id === selected)
+            .length
+        : 0,
+    [topology, selected],
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 gap-4">
-      <div className="min-w-0 flex-1 rounded-lg border border-border">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onNodeClick={onNodeClick}
-          onPaneClick={() => setSelected(null)}
-          fitView
-          proOptions={{ hideAttribution: true }}
-        >
-          <Background gap={24} />
-          <MiniMap pannable zoomable className="!bg-card" />
-          <Controls />
-        </ReactFlow>
-      </div>
+    <div className="relative h-full w-full">
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onNodeClick={onNodeClick}
+        onPaneClick={() => setSelected(null)}
+        fitView
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={24} />
+        <MiniMap pannable zoomable position="bottom-right" className="!bg-card" />
+        <Controls position="bottom-left" />
+      </ReactFlow>
+
+      {/* Floating inspector */}
       {selectedNode && (
-        <Card className="w-72 shrink-0 self-start">
-          <CardHeader className="pb-2">
-            <CardTitle className="truncate text-base">{selectedNode.name}</CardTitle>
-            <div className="flex gap-1">
-              <KindBadge kind={selectedNode.kind} />
+        <div className="absolute top-24 right-4 bottom-4 z-10 flex w-72 flex-col justify-between overflow-auto rounded-2xl border border-border bg-card/95 p-5 shadow-2xl backdrop-blur-md">
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Selected node
+                </div>
+                <h2 className="mt-0.5 truncate text-base font-semibold">{selectedNode.name}</h2>
+              </div>
               <StatusBadge status={selectedNode.status} />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <KindBadge kind={selectedNode.kind} />
+              {selectedNode.environment && (
+                <Badge variant="secondary" className="font-mono text-xs font-normal">
+                  {selectedNode.environment}
+                </Badge>
+              )}
               {kindLayer.get(selectedNode.kind) && (
-                <Badge variant="secondary" className="font-mono text-[10px]">
+                <Badge variant="secondary" className="font-mono text-[10px] font-normal">
                   {kindLayer.get(selectedNode.kind)}
                 </Badge>
               )}
             </div>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div className="text-xs text-muted-foreground">
-              {selectedNode.environment || "—"} · {selectedNode.owner || "no owner"}
+            <div className="space-y-2 border-t border-border pt-3 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Owner</span>
+                <span className="font-medium">{selectedNode.owner || "—"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Connections</span>
+                <span className="font-mono">{selectedEdgeCount} edges</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Criticality</span>
+                <span
+                  className={cn(
+                    "font-mono",
+                    selectedNode.criticality === "high" && "text-amber-500",
+                  )}
+                >
+                  {selectedNode.criticality || "—"}
+                </span>
+              </div>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-full"
-              onClick={() => navigate({ to: "/resources/$id", params: { id: selectedNode.id } })}
-            >
-              Open details
+          </div>
+          <div className="mt-4 space-y-2">
+            <Button variant="outline" size="sm" className="w-full" asChild>
+              <Link to="/impact" search={{ resource: selectedNode.id }}>
+                Analyze blast radius
+              </Link>
             </Button>
-          </CardContent>
-        </Card>
+            <Button size="sm" className="w-full" asChild>
+              <Link to="/resources/$id" params={{ id: selectedNode.id }}>
+                Open resource details →
+              </Link>
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

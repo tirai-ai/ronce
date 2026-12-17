@@ -1,4 +1,5 @@
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Boxes,
   GitBranch,
@@ -6,9 +7,11 @@ import {
   LogOut,
   Moon,
   Network,
+  Search,
   Settings,
   Sun,
   Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
@@ -19,65 +22,149 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Separator } from "@/components/ui/separator";
+import { api } from "@/lib/api";
 import { useLogout, useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import type { Dashboard } from "@/lib/types";
 
-const NAV = [
+const NAV: { to: string; label: string; icon: LucideIcon; exact?: boolean }[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/topology", label: "Topology", icon: Network },
   { to: "/impact", label: "Impact", icon: Zap },
   { to: "/settings", label: "Settings", icon: Settings },
-] as const;
+];
+
+function LogoMark() {
+  return (
+    <span className="flex size-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30">
+      <GitBranch className="size-4" />
+    </span>
+  );
+}
 
 export function AppShell() {
   const { data: me } = useMe();
   const logout = useLogout();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  const { data: dash } = useQuery({
+    queryKey: ["dashboard"],
+    queryFn: async () => (await api.get<{ data: Dashboard }>("/dashboard")).data,
+    staleTime: 30_000,
+  });
+
+  const isActive = (to: string, exact?: boolean) =>
+    exact
+      ? pathname === to
+      : pathname.startsWith(to) || (to === "/inventory" && pathname.startsWith("/resources"));
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-border">
-        <div className="flex h-14 items-center gap-2 px-4">
-          <GitBranch className="size-5 text-primary" />
-          <span className="text-base font-semibold tracking-tight">ronce</span>
-        </div>
-        <Separator />
-        <nav className="flex-1 space-y-0.5 p-2">
+    <div className="flex min-h-screen flex-col bg-background text-foreground md:flex-row">
+      {/* Mobile top bar */}
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-sidebar px-4 md:hidden">
+        <Link to="/" className="flex items-center gap-2">
+          <LogoMark />
+          <span className="text-[15px] font-semibold tracking-tight">ronce</span>
+        </Link>
+        <nav className="flex flex-1 items-center gap-1 overflow-x-auto">
           {NAV.map((n) => (
             <Link
               key={n.to}
               to={n.to}
-              // @ts-expect-error exact matching for index route
-              activeOptions={{ exact: n.exact }}
-              activeProps={{ className: "bg-accent text-accent-foreground" }}
               className={cn(
-                "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium",
-                "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                "whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium",
+                isActive(n.to, n.exact)
+                  ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                  : "text-muted-foreground",
               )}
             >
-              <n.icon className="size-4" />
               {n.label}
             </Link>
           ))}
         </nav>
-        <Separator />
-        <div className="flex items-center justify-between gap-2 p-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 shrink-0"
+          aria-label="Toggle theme"
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+        >
+          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
+      </header>
+
+      {/* Sidebar */}
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-sidebar md:flex">
+        <div className="flex h-14 items-center justify-between border-b border-border px-4">
+          <Link to="/" className="flex items-center gap-2.5">
+            <LogoMark />
+            <span className="text-[15px] font-semibold tracking-tight">ronce</span>
+          </Link>
+          <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            v0.1
+          </span>
+        </div>
+
+        <div className="px-3 pt-3">
+          <Link
+            to="/inventory"
+            className="flex items-center justify-between rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-ring/40"
+          >
+            <span className="flex items-center gap-2">
+              <Search className="size-3.5" />
+              Quick jump...
+            </span>
+            <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">⌘K</kbd>
+          </Link>
+        </div>
+
+        <nav className="flex-1 space-y-0.5 p-3">
+          {NAV.map((n) => {
+            const active = isActive(n.to, n.exact);
+            return (
+              <Link
+                key={n.to}
+                to={n.to}
+                className={cn(
+                  "flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition",
+                  active
+                    ? "bg-indigo-500/10 text-indigo-600 ring-1 ring-indigo-500/20 dark:text-indigo-400"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                )}
+              >
+                <span className="flex items-center gap-2.5">
+                  <n.icon className="size-4" />
+                  {n.label}
+                </span>
+                {n.to === "/inventory" && (dash?.total ?? 0) > 0 && (
+                  <span className="font-mono text-[11px] text-muted-foreground">{dash?.total}</span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center justify-between border-t border-border p-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="gap-2 px-2">
-                <span className="flex size-6 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+              <button className="flex items-center gap-2.5 rounded-md px-1 py-0.5 text-left transition hover:bg-accent/60">
+                <span className="flex size-7 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-semibold text-indigo-500 ring-1 ring-indigo-500/25">
                   {me?.user?.username?.slice(0, 2).toUpperCase() ?? "?"}
                 </span>
-                <span className="max-w-24 truncate text-sm">{me?.user?.username}</span>
-              </Button>
+                <span className="leading-tight">
+                  <span className="block max-w-28 truncate text-xs font-medium">
+                    {me?.user?.username}
+                  </span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    role: {me?.user?.role}
+                  </span>
+                </span>
+              </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start" className="w-48">
-              <DropdownMenuItem disabled className="text-xs text-muted-foreground">
-                role: {me?.user?.role}
-              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate({ to: "/settings" })}>
                 Change password
               </DropdownMenuItem>
@@ -98,7 +185,8 @@ export function AppShell() {
           </Button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-auto p-6">
+
+      <main className="min-w-0 flex-1 overflow-auto">
         <Outlet />
       </main>
     </div>

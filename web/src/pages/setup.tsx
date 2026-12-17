@@ -35,15 +35,25 @@ export function SetupPage() {
     },
   });
 
-  if (isLoading) return <CenteredShell>Loading…</CenteredShell>;
-  if (required === false) return <CenteredShell>Redirecting…</CenteredShell>;
+  if (isLoading)
+    return (
+      <CenteredShell mode="setup">
+        <p className="text-center text-sm text-muted-foreground">Loading…</p>
+      </CenteredShell>
+    );
+  if (required === false)
+    return (
+      <CenteredShell mode="setup">
+        <p className="text-center text-sm text-muted-foreground">Redirecting…</p>
+      </CenteredShell>
+    );
 
   return (
-    <CenteredShell>
-      <Card className="w-full max-w-sm">
+    <CenteredShell mode="setup">
+      <Card className="w-full rounded-2xl shadow-xl">
         <CardHeader>
-          <CardTitle>First-run setup</CardTitle>
-          <CardDescription>
+          <CardTitle className="text-lg tracking-tight">First-run setup</CardTitle>
+          <CardDescription className="text-xs">
             Create the initial admin account. Requires the one-time bootstrap secret configured on
             the server.
           </CardDescription>
