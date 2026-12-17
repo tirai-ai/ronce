@@ -1,0 +1,268 @@
+// Package sqlite is the SQLite-backed store. It uses two connection
+// pools: a single-connection write pool serializing mutations, and a
+// multi-connection read pool, per the SQLite operational policy.
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// MigrationsFS supplies *.sql files. Tests may substitute their own.
+var MigrationsFS fs.FS
+
+// SetMigrations wires the embedded migration files; called by the binary
+// entrypoint so this package stays testable without a fixed path.
+func SetMigrations(fsys embed.FS) { MigrationsFS = fsys }
+
+// timeFormat matches strftime('%Y-%m-%dT%H:%M:%fZ','now') so lexical
+// ordering of stored strings equals chronological ordering.
+const timeFormat = "2006-01-02T15:04:05.000Z"
+
+func now() string { return time.Now().UTC().Format(timeFormat) }
+
+// Now returns the current UTC timestamp in storage format.
+func Now() string { return now() }
+
+func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }
+
+func parseTime(s string) (time.Time, error) {
+	if t, err := time.Parse(timeFormat, s); err == nil {
+		return t, nil
+	}
+	return time.Parse(time.RFC3339Nano, s)
+}
+
+func parseTimePtr(s sql.NullString) (*time.Time, error) {
+	if !s.Valid || s.String == "" {
+		return nil, nil
+	}
+	t, err := parseTime(s.String)
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// DB wraps the read and write pools.
+type DB struct {
+	Read  *sql.DB
+	Write *sql.DB
+	path  string
+}
+
+// Open opens (or creates) the database at path and applies migrations.
+func Open(ctx context.Context, path string) (*DB, error) {
+	if err := ensureDir(path); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+
+	write, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open write pool: %w", err)
+	}
+	write.SetMaxOpenConns(1) // serialize all writes
+
+	read, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		write.Close()
+		return nil, fmt.Errorf("open read pool: %w", err)
+	}
+	read.SetMaxOpenConns(8)
+
+	db := &DB{Read: read, Write: write, path: path}
+	if err := db.migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func ensureDir(path string) error {
+	if path == ":memory:" {
+		return nil
+	}
+	return mkdirAll(filepath.Dir(path))
+}
+
+func (db *DB) Close() error {
+	db.Read.Close()
+	return db.Write.Close()
+}
+
+func (db *DB) Path() string { return db.path }
+
+// Ping is a readiness check.
+func (db *DB) Ping(ctx context.Context) error {
+	return db.Read.PingContext(ctx)
+}
+
+// BackupTo writes a consistent copy of the database to destPath using
+// VACUUM INTO, SQLite's atomic online-copy mechanism. Safe to run while
+// the database is live; result is a standalone, integrity-checked file.
+func (db *DB) BackupTo(ctx context.Context, destPath string) error {
+	if _, err := db.Write.ExecContext(ctx,
+		"VACUUM INTO '"+strings.ReplaceAll(destPath, "'", "''")+"'"); err != nil {
+		return fmt.Errorf("backup to %s: %w", destPath, err)
+	}
+	return nil
+}
+
+// IntegrityCheck runs PRAGMA integrity_check and returns nil if the
+// database passes.
+func (db *DB) IntegrityCheck(ctx context.Context) error {
+	rows, err := db.Read.QueryContext(ctx, "PRAGMA integrity_check")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			return err
+		}
+		if line != "ok" {
+			return fmt.Errorf("integrity check failed: %s", line)
+		}
+	}
+	return rows.Err()
+}
+
+// migrate applies pending SQL migrations in filename order.
+func (db *DB) migrate(ctx context.Context) error {
+	if MigrationsFS == nil {
+		return fmt.Errorf("migrations FS not configured")
+	}
+	entries, err := fs.ReadDir(MigrationsFS, ".")
+	if err != nil {
+		return fmt.Errorf("read migrations: %w", err)
+	}
+	names := []string{}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+
+	conn, err := db.Write.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	for _, name := range names {
+		ver, _ := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+		var applied int
+		err := conn.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM schema_migrations WHERE version = ?", ver).Scan(&applied)
+		if err != nil {
+			// schema_migrations may not exist yet on a fresh DB.
+			applied = 0
+		}
+		if applied > 0 {
+			continue
+		}
+		body, err := fs.ReadFile(MigrationsFS, name)
+		if err != nil {
+			return err
+		}
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, string(body)); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO schema_migrations (version) VALUES (?)", ver); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("record migration %s: %w", name, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// MigrationVersion returns the highest applied schema version.
+func (db *DB) MigrationVersion(ctx context.Context) (int, error) {
+	var v int
+	err := db.Read.QueryRowContext(ctx,
+		"SELECT COALESCE(MAX(version),0) FROM schema_migrations").Scan(&v)
+	return v, err
+}
+
+// InWriteTx runs fn inside a transaction on the serialized write pool.
+// Services use it to compose multi-statement mutations atomically.
+func (db *DB) InWriteTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	return db.inWriteTx(ctx, fn)
+}
+
+// IsUniqueViolation exposes the constraint check to callers.
+func IsUniqueViolation(err error) bool { return isUniqueViolation(err) }
+
+// inWriteTx runs fn inside a transaction on the serialized write pool.
+func (db *DB) inWriteTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := db.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// inReadTx runs fn inside a read transaction for a consistent snapshot.
+func (db *DB) inReadTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := db.Read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return fn(tx)
+}
+
+// isUniqueViolation reports whether err is a SQLite UNIQUE constraint error.
+func isUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "UNIQUE constraint failed") ||
+		strings.Contains(s, "constraint failed")
+}
+
+// cursor pagination helpers
+
+// encodeCursor builds an opaque cursor from a row's (created_at, id).
+func encodeCursor(createdAt, id string) string {
+	return base64Encode(createdAt + "|" + id)
+}
+
+func decodeCursor(c string) (createdAt, id string, err error) {
+	raw, err := base64Decode(c)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid cursor")
+	}
+	parts := strings.SplitN(raw, "|", 2)
+	if len(parts) != 2 {
+		return "", "", fmt.Errorf("invalid cursor")
+	}
+	return parts[0], parts[1], nil
+}

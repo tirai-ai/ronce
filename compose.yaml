@@ -1,0 +1,92 @@
+# Ronce — primary installation path (spec §10).
+# Single api instance owns the SQLite database on the `ronce-data`
+# volume; the web proxy is the only published entry point (loopback by
+# default — put TLS in front before exposing it further).
+
+name: ronce
+
+secrets:
+  bootstrap_secret:
+    file: ./secrets/bootstrap_secret.txt
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: ronce-api:latest
+    restart: unless-stopped
+    environment:
+      RONCE_ADDR: ":8080"
+      RONCE_DB: /data/ronce.db
+      RONCE_SECURE_COOKIES: "true"
+      RONCE_BOOTSTRAP_SECRET_FILE: /run/secrets/bootstrap_secret
+      # Comma-separated origins allowed to call /mcp from browsers.
+      # RONCE_ALLOWED_ORIGINS: "https://ronce.example.com"
+    secrets:
+      - bootstrap_secret
+    volumes:
+      - ronce-data:/data
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    deploy:
+      replicas: 1            # exactly one writer owns the database
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: ronce-web:latest
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - internal
+    ports:
+      # Loopback only: terminate TLS at your own reverse proxy before
+      # exposing this further.
+      - "127.0.0.1:${RONCE_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /var/cache/nginx:size=32m
+      - /var/run:size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  ronce-data:
+    driver: local
+
+networks:
+  internal:
+    driver: bridge

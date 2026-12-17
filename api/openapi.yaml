@@ -1,0 +1,1152 @@
+openapi: 3.0.3
+info:
+  title: Ronce API
+  version: "0.1"
+  description: |
+    Self-hosted infrastructure inventory and topology platform.
+
+    All paths are relative to `/api/v1`. Two credential types:
+
+    - **Browser session** — `ronce_session` HttpOnly cookie set by
+      `/auth/setup` or `/auth/login`. Mutations must echo the readable
+      `ronce_csrf` cookie in the `X-CSRF-Token` header.
+    - **Bearer token** — `Authorization: Bearer rnc_...` API tokens with
+      `read`, `write`, `retire` and `audit` scopes.
+
+    Updates and deletes require `If-Match: <version>` (optimistic
+    concurrency; `412` on stale versions). Creates and imports accept an
+    `Idempotency-Key` header for safe retries.
+  contact:
+    name: Ronce
+servers:
+  - url: /api/v1
+
+tags:
+  - { name: auth }
+  - { name: users }
+  - { name: tokens }
+  - { name: resources }
+  - { name: relationships }
+  - { name: analysis }
+  - { name: kinds }
+  - { name: audit }
+  - { name: portability }
+
+paths:
+  /auth/setup:
+    get:
+      tags: [auth]
+      summary: Whether first-run setup is required
+      operationId: setupState
+      responses:
+        "200":
+          description: Setup requirement flag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupStateResponse"
+    post:
+      tags: [auth]
+      summary: Create the initial admin (requires bootstrap secret)
+      description: |
+        Sole pre-authenticated bootstrap exception besides login. Disabled
+        permanently once an admin exists; rate-limited.
+      operationId: setup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [secret, username, password]
+              properties:
+                secret: { type: string, description: One-time bootstrap secret }
+                username: { type: string }
+                password: { type: string, minLength: 12 }
+      responses:
+        "201":
+          description: Admin created; session cookies set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in with local credentials (rate-limited)
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: Session cookies set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: End the session
+      operationId: logout
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: Session cleared
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusResponse" }
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Current actor and (for sessions) user
+      operationId: me
+      responses:
+        "200":
+          description: Actor identity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      actor: { $ref: "#/components/schemas/Actor" }
+                      user: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/password:
+    post:
+      tags: [auth]
+      summary: Change own password (ends session)
+      operationId: changePassword
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 12 }
+      responses:
+        "200":
+          description: Password changed; session invalidated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /users:
+    get:
+      tags: [users]
+      summary: List users (admin session)
+      operationId: listUsers
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserListResponse"
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [users]
+      summary: Create user (admin session)
+      operationId: createUser
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password, role]
+              properties:
+                username: { type: string }
+                password: { type: string, minLength: 12 }
+                role: { type: string, enum: [admin, editor, viewer] }
+      responses:
+        "201":
+          description: Created user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+  /users/{id}:
+    patch:
+      tags: [users]
+      summary: Update user role/active flag (admin session)
+      operationId: updateUser
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                role: { type: string, enum: [admin, editor, viewer] }
+                active: { type: boolean }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+  /users/{id}/reset-password:
+    post:
+      tags: [users]
+      summary: Reset a user's password (admin session)
+      operationId: resetPassword
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 12 }
+      responses:
+        "200":
+          description: Reset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusResponse" }
+
+  /api-tokens:
+    get:
+      tags: [tokens]
+      summary: List API tokens (admin session)
+      operationId: listTokens
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: Tokens (secret material never returned)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenListResponse"
+    post:
+      tags: [tokens]
+      summary: Create API token (admin session)
+      description: The `secret` field is returned exactly once.
+      operationId: createToken
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                scopes:
+                  type: array
+                  items: { type: string, enum: [read, write, retire, audit] }
+                expires_at: { type: [string, "null"], format: date-time }
+      responses:
+        "201":
+          description: Token created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      token: { $ref: "#/components/schemas/APIToken" }
+                      secret:
+                        type: string
+                        description: Bearer secret shown once
+  /api-tokens/{id}:
+    delete:
+      tags: [tokens]
+      summary: Revoke token (admin session)
+      operationId: revokeToken
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusResponse" }
+
+  /resources:
+    get:
+      tags: [resources]
+      summary: Search/filter resources with cursor pagination
+      operationId: listResources
+      parameters:
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: environment, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [planned, active, retired, unknown] } }
+        - { name: owner, in: query, schema: { type: string } }
+        - { name: tag, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string }, description: Full-text search }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 5000 } }
+      responses:
+        "200":
+          description: Page of resources
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourcePageResponse" }
+    post:
+      tags: [resources]
+      summary: Create resource
+      description: Accepts `Idempotency-Key` header for safe retries.
+      operationId: createResource
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResourceInput" }
+            example:
+              kind: server
+              name: gitlab-01
+              environment: production
+              status: active
+              owner: platform-team
+              properties:
+                private_ips: ["10.0.1.10"]
+                vcpu: 4
+                memory_mib: 8192
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceResponse" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /resources/{id}:
+    get:
+      tags: [resources]
+      summary: Get resource
+      operationId: getResource
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Resource
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [resources]
+      summary: Update resource (If-Match required)
+      operationId: updateResource
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResourceInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceResponse" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+    delete:
+      tags: [resources]
+      summary: Retire resource (soft-delete; cascades to incident edges)
+      description: Requires `retire` scope for tokens or editor/admin role.
+      operationId: retireResource
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Retired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusResponse" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+
+  /relationships:
+    get:
+      tags: [relationships]
+      summary: List/filter relationships
+      operationId: listRelationships
+      parameters:
+        - { name: resource_id, in: query, schema: { type: string }, description: Either endpoint }
+        - { name: source_id, in: query, schema: { type: string } }
+        - { name: target_id, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 100 } }
+      responses:
+        "200":
+          description: Page of relationships
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelationshipPageResponse" }
+    post:
+      tags: [relationships]
+      summary: Create typed edge
+      description: |
+        `contains` edges are rejected when they would create a cycle.
+        Self-edges are not allowed for built-in kinds. Duplicate active
+        (source,target,kind) edges return 409.
+      operationId: createRelationship
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RelationshipInput" }
+            example:
+              source_id: "<host-id>"
+              target_id: "<service-id>"
+              kind: hosts
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelationshipResponse" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /relationships/{id}:
+    get:
+      tags: [relationships]
+      summary: Get relationship
+      operationId: getRelationship
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Relationship
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelationshipResponse" }
+    patch:
+      tags: [relationships]
+      summary: Update edge properties (If-Match required)
+      description: Endpoints and kind are immutable; recreate instead.
+      operationId: updateRelationship
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RelationshipInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelationshipResponse" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+    delete:
+      tags: [relationships]
+      summary: Remove edge (If-Match required, privileged)
+      operationId: deleteRelationship
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusResponse" }
+
+  /resources/{id}/neighbors:
+    get:
+      tags: [analysis]
+      summary: Direct neighbors (edges + resolved resources)
+      operationId: neighbors
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: limit, in: query, schema: { type: integer, default: 500 } }
+      responses:
+        "200":
+          description: Neighbor result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NeighborResponse" }
+  /resources/{id}/dependencies:
+    get:
+      tags: [analysis]
+      summary: "Forward traversal (default kinds: depends_on)"
+      operationId: dependencies
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: kinds, in: query, schema: { type: string }, description: Comma-separated edge kinds }
+        - { name: depth, in: query, schema: { type: integer, default: 2, maximum: 10 } }
+        - { name: limit, in: query, schema: { type: integer, default: 1000, maximum: 5000 } }
+      responses:
+        "200":
+          description: Traversal result with assumptions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalysisResponse" }
+  /resources/{id}/dependents:
+    get:
+      tags: [analysis]
+      summary: "Reverse traversal (default kinds: depends_on)"
+      operationId: dependents
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: kinds, in: query, schema: { type: string } }
+        - { name: depth, in: query, schema: { type: integer, default: 2, maximum: 10 } }
+        - { name: limit, in: query, schema: { type: integer, default: 1000, maximum: 5000 } }
+      responses:
+        "200":
+          description: Traversal result with assumptions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalysisResponse" }
+  /resources/{id}/blast-radius:
+    get:
+      tags: [analysis]
+      summary: Potential impact (reverse depends_on + forward hosts)
+      description: |
+        Potential impact, not predicted outage — redundancy and failover
+        are not modeled. `connects_to`, `replicates_to`, `routes_to` and
+        `backs_up_to` never propagate. `include_contains=true` adds reverse
+        contains traversal for site/provider outage scenarios.
+      operationId: blastRadius
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: include_contains, in: query, schema: { type: boolean, default: false } }
+        - { name: depth, in: query, schema: { type: integer, default: 5, maximum: 10 } }
+        - { name: limit, in: query, schema: { type: integer, default: 1000, maximum: 5000 } }
+      responses:
+        "200":
+          description: Blast radius with explicit assumptions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalysisResponse" }
+  /topology:
+    get:
+      tags: [analysis]
+      summary: Bounded subgraph for rendering
+      description: Without `root`, returns the full graph up to `limit`.
+      operationId: topology
+      parameters:
+        - { name: root, in: query, schema: { type: string }, description: Center node ID }
+        - { name: kinds, in: query, schema: { type: string }, description: Comma-separated edge kinds }
+        - { name: depth, in: query, schema: { type: integer, default: 2, maximum: 10 } }
+        - { name: limit, in: query, schema: { type: integer, default: 500, maximum: 5000 } }
+      responses:
+        "200":
+          description: Nodes + edges (truncated flag when bounded)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TopologyResponse" }
+  /dashboard:
+    get:
+      tags: [analysis]
+      summary: Landing aggregates (counts, recent, gap count)
+      operationId: dashboard
+      responses:
+        "200":
+          description: Dashboard data
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardResponse" }
+  /gaps:
+    get:
+      tags: [analysis]
+      summary: Documentation gaps
+      description: |
+        Missing owner, backup docs, unknown status or stale verification.
+        Missing documentation is not proof of missing operational backup.
+      operationId: documentationGaps
+      parameters:
+        - { name: stale_days, in: query, schema: { type: integer, default: 90 } }
+        - { name: limit, in: query, schema: { type: integer, default: 5000 } }
+      responses:
+        "200":
+          description: Gap list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GapsResponse" }
+
+  /audit-events:
+    get:
+      tags: [audit]
+      summary: Audit log (admin, or `audit` scope)
+      operationId: auditEvents
+      parameters:
+        - { name: entity_type, in: query, schema: { type: string } }
+        - { name: entity_id, in: query, schema: { type: string } }
+        - { name: actor_id, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 100 } }
+      responses:
+        "200":
+          description: Page of audit events
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditPageResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /resource-kinds:
+    get:
+      tags: [kinds]
+      summary: List resource kinds (built-in + custom)
+      operationId: listResourceKinds
+      responses:
+        "200":
+          description: Kind list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KindListResponse" }
+    post:
+      tags: [kinds]
+      summary: Register a resource kind (admin)
+      operationId: createResourceKind
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/KindInput" }
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KindResponse" }
+  /relationship-kinds:
+    get:
+      tags: [kinds]
+      summary: List relationship kinds
+      operationId: listRelationshipKinds
+      responses:
+        "200":
+          description: Kind list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KindListResponse" }
+    post:
+      tags: [kinds]
+      summary: Register a relationship kind (admin)
+      operationId: createRelationshipKind
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/KindInput" }
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KindResponse" }
+
+  /export:
+    get:
+      tags: [portability]
+      summary: Export full graph as a versioned JSON document
+      operationId: exportGraph
+      responses:
+        "200":
+          description: GraphDocument (unwrapped, not `{data:...}` envelope)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GraphDocument" }
+  /import/validate:
+    post:
+      tags: [portability]
+      summary: Dry-run validation of an import document
+      operationId: importValidate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GraphDocument" }
+      responses:
+        "200":
+          description: Validation report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportReportResponse" }
+  /import:
+    post:
+      tags: [portability]
+      summary: Atomic import (all-or-nothing)
+      description: |
+        `conflict=skip` skips existing IDs (idempotent re-import);
+        otherwise any existing ID aborts the whole import with 409.
+      operationId: importGraph
+      parameters:
+        - { name: conflict, in: query, schema: { type: string, enum: [skip] } }
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GraphDocument" }
+      responses:
+        "200":
+          description: Import report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportReportResponse" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /version:
+    get:
+      tags: [auth]
+      summary: Server/API version (unauthenticated)
+      operationId: version
+      responses:
+        "200":
+          description: Version info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string }
+                  api: { type: string }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: ronce_session
+      description: HttpOnly session cookie; mutations also need X-CSRF-Token
+    bearerToken:
+      type: http
+      scheme: bearer
+      description: rnc_* API token with read/write/retire/audit scopes
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Expected entity version for optimistic concurrency
+      schema: { type: integer }
+
+  responses:
+    Unauthorized:
+      description: Authentication required or credentials invalid
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Authenticated but lacks required role/scope
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Entity not found (or retired)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Unique constraint or idempotency conflict
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    PreconditionFailed:
+      description: Stale If-Match version
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unprocessable:
+      description: Validation failed (unknown kind, cycle, secret field…)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many attempts
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: { type: string, description: Machine-readable error code }
+        message: { type: string }
+        details: {}
+        request_id: { type: string }
+
+    StatusResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties: { status: { type: string } }
+
+    SetupStateResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties: { required: { type: boolean } }
+
+    AuthResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            user: { $ref: "#/components/schemas/User" }
+            csrf_token: { type: string }
+
+    Actor:
+      type: object
+      properties:
+        type: { type: string, enum: [user, token, system] }
+        id: { type: string }
+        name: { type: string }
+        role: { type: string }
+        scopes: { type: array, items: { type: string } }
+
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        role: { type: string, enum: [admin, editor, viewer] }
+        active: { type: boolean }
+        must_reset_password: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    UserResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/User" }
+    UserListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+
+    APIToken:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string }
+        scopes: { type: array, items: { type: string } }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+        expires_at: { type: [string, "null"], format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+    TokenListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/APIToken" }
+
+    Resource:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        name: { type: string }
+        description: { type: string }
+        environment: { type: string }
+        status: { type: string, enum: [planned, active, retired, unknown] }
+        owner: { type: string }
+        criticality: { type: string }
+        tags: { type: array, items: { type: string } }
+        properties:
+          type: object
+          additionalProperties: true
+          description: Free-form facts; credential-shaped keys are rejected
+        source: { type: string, enum: [manual, agent, import] }
+        verified_at: { type: [string, "null"], format: date-time }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ResourceInput:
+      type: object
+      description: PATCH-style payload; nil fields are ignored on update
+      properties:
+        kind: { type: string }
+        name: { type: string, minLength: 1, maxLength: 255 }
+        description: { type: string }
+        environment: { type: string }
+        status: { type: string, enum: [planned, active, retired, unknown] }
+        owner: { type: string }
+        criticality: { type: string }
+        tags: { type: array, items: { type: string } }
+        properties: { type: object, additionalProperties: true }
+        verified_at: { type: [string, "null"], format: date-time }
+
+    ResourceResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/Resource" }
+    ResourcePageResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Resource" }
+        next_cursor: { type: string }
+        has_more: { type: boolean }
+
+    Relationship:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        source_id: { type: string, format: uuid }
+        target_id: { type: string, format: uuid }
+        kind: { type: string }
+        properties: { type: [object, "null"], additionalProperties: true }
+        source: { type: string }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    RelationshipInput:
+      type: object
+      required: [source_id, target_id, kind]
+      properties:
+        source_id: { type: string, format: uuid }
+        target_id: { type: string, format: uuid }
+        kind: { type: string }
+        properties: { type: object, additionalProperties: true }
+
+    RelationshipResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/Relationship" }
+    RelationshipPageResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Relationship" }
+        next_cursor: { type: string }
+        has_more: { type: boolean }
+
+    NeighborResult:
+      type: object
+      properties:
+        resource: { $ref: "#/components/schemas/Resource" }
+        edges:
+          type: array
+          items: { $ref: "#/components/schemas/Relationship" }
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/Resource" }
+        truncated: { type: boolean }
+    NeighborResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/NeighborResult" }
+
+    NodeWithDepth:
+      type: object
+      properties:
+        resource: { $ref: "#/components/schemas/Resource" }
+        depth: { type: integer }
+        via: { type: string, description: Edge kind that reached this node }
+
+    AnalysisResult:
+      type: object
+      properties:
+        root: { type: string }
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/NodeWithDepth" }
+        truncated: { type: boolean }
+        depth: { type: integer }
+        kinds: { type: array, items: { type: string } }
+        assumptions:
+          type: array
+          items: { type: string }
+          description: Human-readable traversal semantics, always returned
+    AnalysisResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/AnalysisResult" }
+
+    TopologyResult:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/Resource" }
+        edges:
+          type: array
+          items: { $ref: "#/components/schemas/Relationship" }
+        truncated: { type: boolean }
+        depth: { type: integer }
+    TopologyResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/TopologyResult" }
+
+    Dashboard:
+      type: object
+      properties:
+        counts:
+          type: object
+          additionalProperties: { type: integer }
+          description: Resources by kind
+        total: { type: integer }
+        edges: { type: integer }
+        recently_changed:
+          type: array
+          items: { $ref: "#/components/schemas/Resource" }
+        documentation_gaps: { type: integer }
+    DashboardResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/Dashboard" }
+
+    DocumentationGap:
+      type: object
+      properties:
+        resource: { $ref: "#/components/schemas/Resource" }
+        issues:
+          type: array
+          items:
+            type: string
+            enum: [missing_owner, unknown_status, missing_backup_documentation, stale_verification]
+    GapsResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentationGap" }
+
+    AuditEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        actor_id: { type: string }
+        actor_type: { type: string, enum: [user, token, system] }
+        actor_name: { type: string }
+        action: { type: string }
+        entity_type: { type: string }
+        entity_id: { type: string }
+        request_id: { type: string }
+        before: { description: Redacted pre-state (JSON) }
+        after: { description: Redacted post-state (JSON) }
+        created_at: { type: string, format: date-time }
+    AuditPageResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+        next_cursor: { type: string }
+        has_more: { type: boolean }
+
+    Kind:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, pattern: "^[a-z][a-z0-9_]{0,63}$" }
+        description: { type: string }
+        built_in: { type: boolean }
+        osi_layer:
+          type: string
+          enum: [infra, L3, L4, L7]
+          description: "resource-kind band for stratified topology views (L5/L6 collapse into L7)"
+        created_at: { type: string, format: date-time }
+    KindInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9_]{0,63}$" }
+        description: { type: string }
+        osi_layer: { type: string, enum: [infra, L3, L4, L7], default: infra }
+    KindResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/Kind" }
+    KindListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Kind" }
+
+    GraphDocument:
+      type: object
+      required: [version, resources, relationships]
+      properties:
+        version: { type: integer, enum: [1] }
+        exported_at: { type: string, format: date-time }
+        resource_kinds:
+          type: array
+          items: { $ref: "#/components/schemas/Kind" }
+        relationship_kinds:
+          type: array
+          items: { $ref: "#/components/schemas/Kind" }
+        resources:
+          type: array
+          items: { $ref: "#/components/schemas/Resource" }
+        relationships:
+          type: array
+          items: { $ref: "#/components/schemas/Relationship" }
+
+    ImportReport:
+      type: object
+      properties:
+        valid: { type: boolean }
+        resources_total: { type: integer }
+        edges_total: { type: integer }
+        resources_created: { type: integer }
+        edges_created: { type: integer }
+        skipped: { type: integer }
+        conflicts: { type: array, items: { type: string } }
+        errors: { type: array, items: { type: string } }
+    ImportReportResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/ImportReport" }
+
+security:
+  - sessionCookie: []
+  - bearerToken: []

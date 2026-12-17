@@ -1,0 +1,94 @@
+# Ronce — Docker Swarm example (spec §10).
+#
+#   docker stack deploy -c deploy/swarm.yaml ronce
+#
+# One api replica, pinned to the node that owns the local data volume
+# (SQLite WAL must never live on shared/NFS storage). Update order is
+# stop-first so a second writer can never touch the database. Failover
+# is manual: restore a backup on the new node, then remove the
+# placement constraint. This is not HA.
+#
+# Prereqs:
+#   docker secret create ronce_bootstrap_secret secrets/bootstrap_secret.txt
+#   mkdir -p /var/lib/ronce && chown 10001:10001 /var/lib/ronce
+#   docker node update --label-add ronce.data=true <node-with-/var/lib/ronce>
+
+secrets:
+  bootstrap_secret:
+    external: true
+    name: ronce_bootstrap_secret
+
+services:
+  api:
+    image: ronce-api:latest
+    environment:
+      RONCE_ADDR: ":8080"
+      RONCE_DB: /data/ronce.db
+      RONCE_SECURE_COOKIES: "true"
+      RONCE_BOOTSTRAP_SECRET_FILE: /run/secrets/bootstrap_secret
+    secrets:
+      - bootstrap_secret
+    volumes:
+      - type: bind
+        source: /var/lib/ronce
+        target: /data
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ronce.data == true
+      update_config:
+        order: stop-first   # never two writers against one database
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  web:
+    image: ronce-web:latest
+    networks:
+      - internal
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /var/cache/nginx:size=32m
+      - /var/run:size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    deploy:
+      replicas: 1
+      update_config:
+        order: start-first
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+networks:
+  internal:
+    driver: overlay

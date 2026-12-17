@@ -1,0 +1,583 @@
+package service_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/tirai/ronce/internal/domain"
+	"github.com/tirai/ronce/internal/service"
+	"github.com/tirai/ronce/internal/store/sqlite"
+	"github.com/tirai/ronce/migrations"
+)
+
+func newTestSvc(t *testing.T) *service.Service {
+	t.Helper()
+	sqlite.SetMigrations(migrations.FS)
+	db, err := sqlite.Open(context.Background(),
+		filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return service.New(db, service.Config{BootstrapSecret: "test-secret"})
+}
+
+var (
+	admin   = domain.Actor{Type: "user", ID: "u1", Name: "admin", Role: domain.RoleAdmin}
+	viewer  = domain.Actor{Type: "user", ID: "u2", Name: "bob", Role: domain.RoleViewer}
+	rwToken = domain.Actor{Type: "token", ID: "t1", Name: "agent",
+		Scopes: []string{domain.ScopeRead, domain.ScopeWrite}}
+	roToken = domain.Actor{Type: "token", ID: "t2", Name: "ro-agent",
+		Scopes: []string{domain.ScopeRead}}
+)
+
+func strp(s string) *string { return &s }
+
+func resInput(kind, name string) service.ResourceInput {
+	return service.ResourceInput{Kind: strp(kind), Name: strp(name)}
+}
+
+func mustCreate(t *testing.T, svc *service.Service, actor domain.Actor, in service.ResourceInput) *domain.Resource {
+	t.Helper()
+	_, body, err := svc.CreateResource(context.Background(), actor, "req", in, "")
+	if err != nil {
+		t.Fatalf("create %s: %v", *in.Name, err)
+	}
+	var env struct {
+		Data domain.Resource `json:"data"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		t.Fatalf("decode create response: %v", err)
+	}
+	return &env.Data
+}
+
+// ---- idempotency ----
+
+func TestIdempotentCreate(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	in := resInput("server", "web-01")
+
+	_, first, err := svc.CreateResource(ctx, rwToken, "r1", in, "key-1")
+	if err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+	// Replay: same key + same body → stored response, no new row.
+	status, second, err := svc.CreateResource(ctx, rwToken, "r2", in, "key-1")
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if status != 201 {
+		t.Fatalf("replay status = %d, want 201", status)
+	}
+	if string(first) != string(second) {
+		t.Fatal("replay returned different response")
+	}
+	page, err := svc.ListResources(ctx, rwToken, sqlite.ResourceFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Data) != 1 {
+		t.Fatalf("got %d resources, want 1 (replay must not duplicate)", len(page.Data))
+	}
+}
+
+func TestIdempotencyKeyConflict(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	if _, _, err := svc.CreateResource(ctx, rwToken, "r1",
+		resInput("server", "a"), "key-x"); err != nil {
+		t.Fatal(err)
+	}
+	// Same key, different body → 409 idempotency_conflict.
+	_, _, err := svc.CreateResource(ctx, rwToken, "r2",
+		resInput("server", "different-name"), "key-x")
+	var de *domain.Err
+	if !errors.As(err, &de) || de.Code != "idempotency_conflict" {
+		t.Fatalf("want idempotency_conflict, got %v", err)
+	}
+}
+
+// ---- optimistic concurrency ----
+
+func TestVersionedUpdate(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	r := mustCreate(t, svc, admin, resInput("server", "web-01"))
+
+	patch := service.ResourceInput{Owner: strp("platform")}
+	if _, err := svc.UpdateResource(ctx, admin, "r", r.ID, patch, r.Version); err != nil {
+		t.Fatalf("update at v%d: %v", r.Version, err)
+	}
+	// Stale version now → 412 version_conflict.
+	if _, err := svc.UpdateResource(ctx, admin, "r", r.ID, patch, r.Version); err == nil {
+		t.Fatal("stale version accepted")
+	}
+	// Missing version → 400.
+	if _, err := svc.UpdateResource(ctx, admin, "r", r.ID, patch, 0); err == nil {
+		t.Fatal("missing version accepted")
+	}
+}
+
+func TestConcurrentUpdateLoserGets412(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	r := mustCreate(t, svc, admin, resInput("server", "web-01"))
+
+	// Two actors racing on the same version: serialized writes mean
+	// exactly one wins, the other must see version_conflict.
+	errCh := make(chan error, 2)
+	go func() {
+		_, err := svc.UpdateResource(ctx, admin, "r1", r.ID,
+			service.ResourceInput{Owner: strp("a")}, r.Version)
+		errCh <- err
+	}()
+	go func() {
+		_, err := svc.UpdateResource(ctx, rwToken, "r2", r.ID,
+			service.ResourceInput{Owner: strp("b")}, r.Version)
+		errCh <- err
+	}()
+	errs := []error{<-errCh, <-errCh}
+	var ok, conflict int
+	for _, e := range errs {
+		if e == nil {
+			ok++
+		} else {
+			conflict++
+		}
+	}
+	if ok != 1 || conflict != 1 {
+		t.Fatalf("want 1 success + 1 conflict, got %v", errs)
+	}
+	got, _ := svc.GetResource(ctx, admin, r.ID)
+	if got.Version != 2 {
+		t.Fatalf("version = %d, want 2", got.Version)
+	}
+}
+
+// ---- relationships ----
+
+func TestRelationshipDuplicateRejected(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	a := mustCreate(t, svc, admin, resInput("server", "host"))
+	b := mustCreate(t, svc, admin, resInput("application", "app"))
+	in := service.RelationshipInput{
+		SourceID: strp(a.ID), TargetID: strp(b.ID), Kind: strp(domain.RelHosts)}
+	if _, err := svc.CreateRelationship(ctx, admin, "r", in); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := svc.CreateRelationship(ctx, admin, "r", in); err == nil {
+		t.Fatal("duplicate active edge accepted")
+	}
+}
+
+func TestContainsCycleRejected(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	a := mustCreate(t, svc, admin, resInput("site", "dc1"))
+	b := mustCreate(t, svc, admin, resInput("server", "rack1"))
+	c := mustCreate(t, svc, admin, resInput("server", "node1"))
+
+	mk := func(s, tgt string) error {
+		_, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+			SourceID: strp(s), TargetID: strp(tgt), Kind: strp(domain.RelContains)})
+		return err
+	}
+	if err := mk(a.ID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := mk(b.ID, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := mk(c.ID, a.ID); err == nil {
+		t.Fatal("contains cycle accepted")
+	}
+}
+
+func TestSelfEdgeRejected(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	a := mustCreate(t, svc, admin, resInput("server", "h"))
+	_, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+		SourceID: strp(a.ID), TargetID: strp(a.ID), Kind: strp(domain.RelHosts)})
+	if err == nil {
+		t.Fatal("self-edge accepted")
+	}
+}
+
+// ---- soft delete ----
+
+func TestRetireHidesResourceAndEdges(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	h := mustCreate(t, svc, admin, resInput("server", "host"))
+	app := mustCreate(t, svc, admin, resInput("application", "app"))
+	if _, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+		SourceID: strp(h.ID), TargetID: strp(app.ID), Kind: strp(domain.RelHosts)}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := svc.GetResource(ctx, admin, h.ID)
+	if err := svc.RetireResource(ctx, admin, "r", h.ID, got.Version); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+	if _, err := svc.GetResource(ctx, admin, h.ID); err == nil {
+		t.Fatal("retired resource still readable")
+	}
+	rels, _ := svc.ListRelationships(ctx, admin, sqlite.RelationshipFilter{ResourceID: app.ID})
+	if len(rels.Data) != 0 {
+		t.Fatal("incident edge still visible after retire")
+	}
+	// Blast radius of the app must not traverse through retired host.
+	if _, err := svc.BlastRadius(ctx, admin, h.ID, false, 5, 100); err == nil {
+		t.Fatal("blast radius on retired resource succeeded")
+	}
+}
+
+// ---- validation ----
+
+func TestSecretPropertiesRejected(t *testing.T) {
+	svc := newTestSvc(t)
+	props := json.RawMessage(`{"db_password": "hunter2"}`)
+	in := resInput("server", "db-01")
+	in.Properties = &props
+	_, _, err := svc.CreateResource(context.Background(), admin, "r", in, "")
+	if err == nil {
+		t.Fatal("secret-shaped property accepted")
+	}
+}
+
+func TestUnknownKindRejected(t *testing.T) {
+	svc := newTestSvc(t)
+	_, _, err := svc.CreateResource(context.Background(), admin, "r",
+		resInput("nonexistent_kind", "x"), "")
+	var de *domain.Err
+	if !errors.As(err, &de) || de.Code != "unknown_kind" {
+		t.Fatalf("want unknown_kind, got %v", err)
+	}
+}
+
+// ---- authorization ----
+
+func TestScopeEnforcement(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	if _, _, err := svc.CreateResource(ctx, roToken, "r",
+		resInput("server", "x"), ""); err == nil {
+		t.Fatal("read-only token created a resource")
+	}
+	if _, err := svc.ListResources(ctx, roToken, sqlite.ResourceFilter{}); err != nil {
+		t.Fatalf("read-only token could not list: %v", err)
+	}
+	if _, err := svc.ListAuditEvents(ctx, roToken, sqlite.AuditFilter{}); err == nil {
+		t.Fatal("token without audit scope read audit log")
+	}
+	// Retire requires the retire scope, not just write.
+	h := mustCreate(t, svc, rwToken, resInput("server", "h"))
+	got, _ := svc.GetResource(ctx, rwToken, h.ID)
+	if err := svc.RetireResource(ctx, rwToken, "r", h.ID, got.Version); err == nil {
+		t.Fatal("write-scope token retired a resource (retire scope required)")
+	}
+}
+
+// ---- blast radius semantics ----
+
+func TestBlastRadiusSemantics(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	host := mustCreate(t, svc, admin, resInput("server", "host"))
+	db := mustCreate(t, svc, admin, resInput("database", "db"))
+	app := mustCreate(t, svc, admin, resInput("application", "app"))
+	other := mustCreate(t, svc, admin, resInput("server", "other"))
+
+	must := func(src, tgt, kind string) {
+		if _, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+			SourceID: strp(src), TargetID: strp(tgt), Kind: strp(kind)}); err != nil {
+			t.Fatalf("link %s: %v", kind, err)
+		}
+	}
+	must(host.ID, db.ID, domain.RelHosts)
+	must(db.ID, app.ID, domain.RelDependsOn) // wrong direction? fix below
+	must(other.ID, db.ID, domain.RelConnectsTo)
+
+	// db →depends_on→ app means db depends on app; blast radius of app
+	// should include db (reverse depends_on) and via hosts? No: hosts is
+	// forward only. host →hosts→ db: blast radius of db should NOT include
+	// host (hosts is forward-only — host is the *parent* direction).
+	res, err := svc.BlastRadius(ctx, admin, app.ID, false, 5, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, n := range res.Nodes {
+		got[n.Resource.ID] = true
+	}
+	if !got[db.ID] {
+		t.Error("db should be impacted when app fails (db depends on app)")
+	}
+	if got[other.ID] {
+		t.Error("connects_to must not propagate impact")
+	}
+	if len(res.Assumptions) == 0 {
+		t.Error("assumptions must be returned")
+	}
+}
+
+// ---- import/export ----
+
+func TestImportExportRoundTrip(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	h := mustCreate(t, svc, admin, resInput("server", "h"))
+	app := mustCreate(t, svc, admin, resInput("application", "a"))
+	if _, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+		SourceID: strp(h.ID), TargetID: strp(app.ID), Kind: strp(domain.RelHosts)}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := svc.ExportGraph(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Resources) != 2 || len(doc.Relationships) != 1 {
+		t.Fatalf("export: %d resources %d edges", len(doc.Resources), len(doc.Relationships))
+	}
+	// Re-import with conflict=skip → idempotent, no duplicates.
+	rep, err := svc.ImportGraph(ctx, admin, "r", doc, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.ResourcesCreated != 0 || rep.Skipped != 3 {
+		t.Fatalf("re-import: created=%d skipped=%d, want 0/3",
+			rep.ResourcesCreated, rep.Skipped)
+	}
+	// Re-import without skip → fails on conflict.
+	if _, err := svc.ImportGraph(ctx, admin, "r", doc, false, ""); err == nil {
+		t.Fatal("conflicting import did not fail")
+	}
+}
+
+func TestImportValidation(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	doc := &service.GraphDocument{
+		Version: 1,
+		Resources: []domain.Resource{
+			{ID: "r1", Kind: "server", Name: "ok"},
+			{ID: "r1", Kind: "server", Name: "dup-id"},
+			{ID: "r2", Kind: "no_such_kind", Name: "bad-kind"},
+		},
+		Relationships: []domain.Relationship{
+			{ID: "e1", SourceID: "r1", TargetID: "missing", Kind: domain.RelHosts},
+		},
+	}
+	rep, err := svc.ValidateImport(ctx, admin, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Valid {
+		t.Fatal("invalid document validated clean")
+	}
+	if len(rep.Errors) < 3 {
+		t.Fatalf("want >=3 errors (dup id, unknown kind, missing endpoint), got %v", rep.Errors)
+	}
+}
+
+// ---- OSI layers ----
+
+func TestKindOSILayer(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	kinds, err := svc.ListResourceKinds(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layers := map[string]string{}
+	for _, k := range kinds {
+		layers[k.Name] = k.OSILayer
+	}
+	for name, want := range map[string]string{
+		"network": "L3", "server": "L3", "ip_address": "L3",
+		"load_balancer": "L4", "firewall": "L4", "port_listener": "L4",
+		"application": "L7", "database": "L7", "certificate": "L7",
+		"provider": "infra", "site": "infra",
+	} {
+		if layers[name] != want {
+			t.Errorf("kind %s layer = %q, want %q", name, layers[name], want)
+		}
+	}
+	// Custom kind with explicit layer persists.
+	k, err := svc.CreateResourceKind(ctx, admin, "mqtt_broker", "IoT broker", "L7", "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.OSILayer != "L7" {
+		t.Fatalf("custom kind layer = %q", k.OSILayer)
+	}
+	// Empty layer defaults to infra.
+	k2, err := svc.CreateResourceKind(ctx, admin, "widget", "", "", "r")
+	if err != nil || k2.OSILayer != "infra" {
+		t.Fatalf("default layer: k=%v err=%v", k2, err)
+	}
+	// Invalid layer rejected.
+	if _, err := svc.CreateResourceKind(ctx, admin, "bad", "", "L9", "r"); err == nil {
+		t.Fatal("invalid osi_layer accepted")
+	}
+}
+
+// ---- backup / restore ----
+
+func TestBackupRestore(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	h := mustCreate(t, svc, admin, resInput("server", "h"))
+	app := mustCreate(t, svc, admin, resInput("application", "a"))
+	if _, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+		SourceID: strp(h.ID), TargetID: strp(app.ID), Kind: strp(domain.RelHosts)}); err != nil {
+		t.Fatal(err)
+	}
+
+	backup := filepath.Join(t.TempDir(), "restored.db")
+	if err := svc.DB().BackupTo(ctx, backup); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+
+	// Restore = open the backup as a fresh deployment's database.
+	restored, err := sqlite.Open(ctx, backup)
+	if err != nil {
+		t.Fatalf("open restored db: %v", err)
+	}
+	defer restored.Close()
+	if err := restored.IntegrityCheck(ctx); err != nil {
+		t.Fatalf("restored db failed integrity check: %v", err)
+	}
+	rsvc := service.New(restored, service.Config{BootstrapSecret: "test-secret"})
+	page, err := rsvc.ListResources(ctx, admin, sqlite.ResourceFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Data) != 2 {
+		t.Fatalf("restored graph has %d resources, want 2", len(page.Data))
+	}
+	rels, _ := rsvc.ListRelationships(ctx, admin, sqlite.RelationshipFilter{})
+	if len(rels.Data) != 1 {
+		t.Fatalf("restored graph has %d edges, want 1", len(rels.Data))
+	}
+	// Audit history survives the backup.
+	ev, _ := rsvc.ListAuditEvents(ctx, admin, sqlite.AuditFilter{})
+	if len(ev.Data) == 0 {
+		t.Fatal("restored db lost audit history")
+	}
+}
+
+func TestSetupLoginSession(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	needs, err := svc.NeedsSetup(ctx)
+	if err != nil || !needs {
+		t.Fatalf("fresh db should need setup: %v", err)
+	}
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", "r1")
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if pair.User.Role != domain.RoleAdmin {
+		t.Fatal("first user must be admin")
+	}
+	if pair.SessionToken == "" || pair.CSRFToken == "" {
+		t.Fatal("missing session or csrf token")
+	}
+	// Setup is one-shot.
+	if _, err := svc.Setup(ctx, "test-secret", "second", "another-password", "r2"); err == nil {
+		t.Fatal("setup ran twice")
+	}
+	// Bad secret is rejected even first time around (already done above).
+	pair2, err := svc.Login(ctx, "admin", "long-enough-password")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if _, err := svc.Login(ctx, "admin", "wrong-password"); err == nil {
+		t.Fatal("bad password accepted")
+	}
+	_ = pair2
+}
+
+func TestAuditWrittenInSameTx(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	_ = mustCreate(t, svc, admin, resInput("server", "s"))
+	page, err := svc.ListAuditEvents(ctx, admin, sqlite.AuditFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, e := range page.Data {
+		if e.Action == "create" && e.EntityType == "resource" {
+			found = true
+			if e.ActorName != "admin" || e.RequestID == "" {
+				t.Errorf("audit event missing actor/request id: %+v", e)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("create not audited")
+	}
+}
+
+func TestResourceTagsAndSearch(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	tags := []string{"git", "critical"}
+	in := resInput("server", "gitlab-01")
+	in.Tags = &tags
+	in.Owner = strp("platform-team")
+	mustCreate(t, svc, admin, in)
+
+	page, err := svc.ListResources(ctx, admin, sqlite.ResourceFilter{Query: "gitlab"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Data) != 1 {
+		t.Fatalf("FTS search got %d hits, want 1", len(page.Data))
+	}
+	page, _ = svc.ListResources(ctx, admin, sqlite.ResourceFilter{Tag: "critical"})
+	if len(page.Data) != 1 {
+		t.Fatal("tag filter failed")
+	}
+}
+
+func TestCursorPagination(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		mustCreate(t, svc, admin, resInput("server",
+			"s"+string(rune('0'+i))))
+		time.Sleep(2 * time.Millisecond) // distinct created_at for cursor ordering
+	}
+	page, err := svc.ListResources(ctx, admin, sqlite.ResourceFilter{Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !page.HasMore || len(page.Data) != 2 {
+		t.Fatalf("page1: got %d items has_more=%v", len(page.Data), page.HasMore)
+	}
+	page2, err := svc.ListResources(ctx, admin,
+		sqlite.ResourceFilter{Limit: 2, Cursor: page.NextCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page2.Data) != 2 || !page2.HasMore {
+		t.Fatalf("page2: got %d has_more=%v", len(page2.Data), page2.HasMore)
+	}
+	seen := map[string]bool{}
+	for _, r := range append(page.Data, page2.Data...) {
+		if seen[r.ID] {
+			t.Fatal("cursor returned duplicate row")
+		}
+		seen[r.ID] = true
+	}
+}

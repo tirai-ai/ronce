@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings — ronce redesign</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] } } } };
+  </script>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 antialiased">
+  <div class="flex min-h-screen">
+    <!-- Sidebar -->
+    <aside class="hidden md:flex w-60 shrink-0 flex-col border-r border-zinc-200 dark:border-white/[0.08] bg-zinc-100/60 dark:bg-[#0c0c0f]">
+      <div class="flex h-14 items-center justify-between px-4 border-b border-zinc-200 dark:border-white/[0.08]">
+        <a href="index.html" class="flex items-center gap-2.5">
+          <div class="flex size-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30">
+            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+          </div>
+          <span class="text-[15px] font-semibold tracking-tight">ronce</span>
+        </a>
+      </div>
+      <nav class="flex-1 space-y-0.5 p-3">
+        <a href="dashboard.html" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] transition">Dashboard</a>
+        <a href="inventory.html" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] transition">Inventory</a>
+        <a href="topology.html" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] transition">Topology</a>
+        <a href="impact.html" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] transition">Impact</a>
+        <a href="settings.html" class="flex items-center gap-2.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-3 py-2 text-sm font-medium ring-1 ring-indigo-500/20">Settings</a>
+      </nav>
+      <div class="border-t border-zinc-200 dark:border-white/[0.08] p-3 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="flex size-7 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-semibold text-indigo-500">AD</span>
+          <span class="text-xs font-medium">admin</span>
+        </div>
+        <button onclick="document.documentElement.classList.toggle('dark')" class="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-white/10 transition">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="min-w-0 flex-1 overflow-auto">
+      <div class="mx-auto max-w-5xl px-6 py-7 space-y-6">
+        <div>
+          <h1 class="text-xl font-semibold tracking-tight">Settings</h1>
+          <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">admin &middot; role: <span class="font-mono">admin</span></p>
+        </div>
+
+        <!-- Tabs -->
+        <div class="flex flex-wrap gap-1 border-b border-zinc-200 dark:border-white/[0.08] pb-2">
+          <button onclick="switchTab('account', this)" class="tab-btn rounded-lg bg-zinc-200/80 dark:bg-white/10 px-3 py-1.5 text-xs font-medium">Account</button>
+          <button onclick="switchTab('users', this)" class="tab-btn rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200">Users</button>
+          <button onclick="switchTab('tokens', this)" class="tab-btn rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200">API tokens</button>
+          <button onclick="switchTab('kinds', this)" class="tab-btn rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200">Kinds</button>
+          <button onclick="switchTab('data', this)" class="tab-btn rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200">Import / export</button>
+          <button onclick="switchTab('audit', this)" class="tab-btn rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200">Audit log</button>
+        </div>
+
+        <!-- Account -->
+        <section id="tab-account" class="tab-panel max-w-md rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-6 space-y-4">
+          <div>
+            <h2 class="text-sm font-semibold">Change password</h2>
+            <p class="text-xs text-zinc-500 mt-0.5">Minimum 12 characters. Your session ends on change.</p>
+          </div>
+          <div class="space-y-3 text-xs">
+            <div class="space-y-1"><label class="font-medium text-zinc-500">Current password</label><input type="password" class="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0c0c0f] px-3 py-2 text-sm" /></div>
+            <div class="space-y-1"><label class="font-medium text-zinc-500">New password</label><input type="password" class="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0c0c0f] px-3 py-2 text-sm" /></div>
+            <div class="space-y-1"><label class="font-medium text-zinc-500">Confirm new password</label><input type="password" class="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0c0c0f] px-3 py-2 text-sm" /></div>
+            <button class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500">Update password</button>
+          </div>
+        </section>
+
+        <!-- Users -->
+        <section id="tab-users" class="tab-panel hidden rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] overflow-hidden">
+          <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-white/[0.08]">
+            <div><h2 class="text-sm font-semibold">Users</h2><p class="text-xs text-zinc-500">Local accounts. Argon2id-hashed passwords.</p></div>
+            <button class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white">+ New user</button>
+          </div>
+          <table class="w-full text-left text-sm">
+            <thead class="border-b border-zinc-200 dark:border-white/[0.06] bg-zinc-50/70 dark:bg-white/[0.02] text-xs text-zinc-500">
+              <tr><th class="px-5 py-2.5">Username</th><th class="px-4 py-2.5">Role</th><th class="px-4 py-2.5">Status</th><th class="px-5 py-2.5 text-right">Actions</th></tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-200 dark:divide-white/[0.06]">
+              <tr><td class="px-5 py-3 font-medium">admin</td><td class="px-4 py-3 font-mono text-xs">admin</td><td class="px-4 py-3"><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-500">active</span></td><td class="px-5 py-3 text-right text-xs text-zinc-400">Reset</td></tr>
+              <tr><td class="px-5 py-3 font-medium">sre-bot</td><td class="px-4 py-3 font-mono text-xs">editor</td><td class="px-4 py-3"><span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-500">active</span></td><td class="px-5 py-3 text-right text-xs text-zinc-400">Reset &middot; Deactivate</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- API Tokens -->
+        <section id="tab-tokens" class="tab-panel hidden rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] overflow-hidden">
+          <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-white/[0.08]">
+            <div><h2 class="text-sm font-semibold">API tokens</h2><p class="text-xs text-zinc-500">Bearer tokens for the REST API and MCP endpoint.</p></div>
+            <button class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white">+ New token</button>
+          </div>
+          <table class="w-full text-left text-sm">
+            <thead class="border-b border-zinc-200 dark:border-white/[0.06] bg-zinc-50/70 dark:bg-white/[0.02] text-xs text-zinc-500">
+              <tr><th class="px-5 py-2.5">Name</th><th class="px-4 py-2.5">Prefix</th><th class="px-4 py-2.5">Scopes</th><th class="px-5 py-2.5 text-right">Expires</th></tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-200 dark:divide-white/[0.06]">
+              <tr><td class="px-5 py-3 font-medium">terraform-sync</td><td class="px-4 py-3 font-mono text-xs text-zinc-400">rnc_8f2a...</td><td class="px-4 py-3 space-x-1"><span class="rounded border border-zinc-200 dark:border-white/10 px-1.5 py-0.5 font-mono text-xs">read</span><span class="rounded border border-zinc-200 dark:border-white/10 px-1.5 py-0.5 font-mono text-xs">write</span></td><td class="px-5 py-3 text-right font-mono text-xs text-zinc-400">2027-03-17</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- Kinds -->
+        <section id="tab-kinds" class="tab-panel hidden rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-5">
+          <h2 class="text-sm font-semibold mb-3">Resource &amp; Relationship Kinds</h2>
+          <div class="flex flex-wrap gap-2">
+            <span class="rounded bg-blue-500/15 px-2.5 py-1 font-mono text-xs text-blue-500">server</span>
+            <span class="rounded bg-green-500/15 px-2.5 py-1 font-mono text-xs text-green-500">application</span>
+            <span class="rounded bg-orange-500/15 px-2.5 py-1 font-mono text-xs text-orange-500">database</span>
+            <span class="rounded bg-fuchsia-500/15 px-2.5 py-1 font-mono text-xs text-fuchsia-500">site</span>
+            <span class="rounded bg-rose-500/15 px-2.5 py-1 font-mono text-xs text-rose-500">load_balancer</span>
+            <span class="rounded bg-lime-500/15 px-2.5 py-1 font-mono text-xs text-lime-500">backup</span>
+          </div>
+        </section>
+
+        <!-- Import/Export -->
+        <section id="tab-data" class="tab-panel hidden rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-6 space-y-4">
+          <h2 class="text-sm font-semibold">Graph Import / Export</h2>
+          <p class="text-xs text-zinc-500">Export the full infrastructure graph as JSON or import a snapshot.</p>
+          <div class="flex gap-3">
+            <button class="rounded-lg border border-zinc-200 dark:border-white/10 px-4 py-2 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-white/5">Export JSON</button>
+            <button class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500">Import JSON</button>
+          </div>
+        </section>
+
+        <!-- Audit Log -->
+        <section id="tab-audit" class="tab-panel hidden rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-5 space-y-3">
+          <h2 class="text-sm font-semibold">Audit Log</h2>
+          <div class="divide-y divide-zinc-200 dark:divide-white/[0.06] text-xs">
+            <div class="py-2.5 flex justify-between"><span><code class="font-mono text-indigo-400">resource.create</code> gitlab by admin</span><span class="font-mono text-zinc-400">2026-12-17 23:11</span></div>
+            <div class="py-2.5 flex justify-between"><span><code class="font-mono text-indigo-400">resource.create</code> web-01 by admin</span><span class="font-mono text-zinc-400">2026-12-17 23:11</span></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById('tab-' + name).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.remove('bg-zinc-200/80', 'dark:bg-white/10', 'text-zinc-900', 'dark:text-zinc-100');
+        b.classList.add('text-zinc-500');
+      });
+      btn.classList.add('bg-zinc-200/80', 'dark:bg-white/10', 'text-zinc-900', 'dark:text-zinc-100');
+      btn.classList.remove('text-zinc-500');
+    }
+  </script>
+</body>
+</html>

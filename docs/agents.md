@@ -1,0 +1,116 @@
+# Agent integration
+
+Agents authenticate with static bearer tokens — never passwords, never
+interactive login. Create tokens in **Settings → API Tokens**: the
+secret is displayed once; only its hash and a non-secret prefix are
+stored.
+
+Scopes (least privilege — default to `read` only):
+
+| Scope | Allows |
+|---|---|
+| `read` | search/get/list, topology, analysis |
+| `write` | create + update resources and relationships |
+| `retire` | retire resources, delete relationships |
+| `audit` | read the audit log |
+
+## REST
+
+```sh
+export RONCE_URL=https://ronce.example.com   # or http://localhost:8080
+export RONCE_TOKEN=rnct_...
+
+curl -H "Authorization: Bearer $RONCE_TOKEN" \
+     "$RONCE_URL/api/v1/resources?kind=server"
+```
+
+Mutations take an `If-Match` version header for optimistic concurrency —
+`412` means re-read and retry. Creates accept `Idempotency-Key` for safe
+retries. Errors carry a machine-readable `code` (`version_conflict`,
+`idempotency_conflict`, `forbidden`, `not_found`, …).
+
+## MCP (Streamable HTTP)
+
+Endpoint: `POST $RONCE_URL/mcp` with `Authorization: Bearer $RONCE_TOKEN`.
+Browser-sourced clients need their origin in `RONCE_ALLOWED_ORIGINS`
+on the server. No OAuth discovery is supported in MVP.
+
+Example client config (Claude Code / mcp-remote style):
+
+```json
+{
+  "mcpServers": {
+    "ronce": {
+      "type": "http",
+      "url": "https://ronce.example.com/mcp",
+      "headers": { "Authorization": "Bearer rnct_..." }
+    }
+  }
+}
+```
+
+## CLI (`ronce`)
+
+Environment-configured, JSON-first — safe to pipe:
+
+```sh
+export RONCE_URL=http://localhost:8080
+export RONCE_TOKEN=rnct_...
+
+ronce resource list --kind server -o json
+ronce resource get <id>
+echo '{"kind":"server","name":"web-01"}' | ronce resource create --idempotency-key "$(uuidgen)"
+ronce relationship create --from <host-id> --to <app-id> --kind hosts
+ronce topology --root <id> --depth 2
+ronce impact <id>
+ronce export > graph.json
+ronce import graph.json --dry-run
+ronce import graph.json --skip-conflicts
+```
+
+### MCP stdio bridge
+
+For agents that speak MCP over stdio only, `ronce mcp` runs the same
+tool set locally and forwards each call to REST — identical
+authorization and audit:
+
+```json
+{
+  "mcpServers": {
+    "ronce": {
+      "command": "ronce",
+      "args": ["mcp"],
+      "env": { "RONCE_URL": "https://ronce.example.com", "RONCE_TOKEN": "rnct_..." }
+    }
+  }
+}
+```
+
+## Resource kinds and OSI layers
+
+`GET /api/v1/resource-kinds` lists registered kinds with their
+`osi_layer` (`infra` | `L3` | `L4` | `L7`). Custom kinds are created via
+`POST /api/v1/resource-kinds` with `{name, description, osi_layer}`;
+an omitted layer defaults to `infra`. Layer membership drives the
+topology page's stratified OSI view — agents don't need it for
+traversal, but should pick the right band when registering kinds.
+
+## Tools
+
+`search_resources`, `get_resource`, `list_relationships`,
+`get_topology`, `get_dependencies`, `get_dependents`,
+`get_blast_radius`, `create_resource`, `update_resource`,
+`link_resources`, `update_relationship`, `unlink_resources`,
+`retire_resource`, `get_audit_log`.
+
+Conventions agents should follow:
+
+- `search_resources` before `create_resource` — avoid duplicates.
+- `create_resource` tags the graph `source: "agent"`; human edits show
+  `source: "manual"`.
+- `update_*` requires `expected_version` — get it from `get_resource`;
+  on `version_conflict`, re-read and retry rather than force.
+- `get_blast_radius` reports *potential* impact with explicit
+  assumptions — do not present it as a predicted outage.
+- `retire_resource` / `unlink_resources` are privileged (retire scope)
+  and soft-delete; there is no hard delete.

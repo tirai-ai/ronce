@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "id": "res-site-eu1",
+      "kind": "site",
+      "name": "eu-central-1 DC",
+      "environment": "prod",
+      "status": "active",
+      "owner": "infra",
+      "tags": ["dc"]
+    },
+    {
+      "id": "res-srv-web01",
+      "kind": "server",
+      "name": "web-01",
+      "environment": "prod",
+      "status": "active",
+      "owner": "platform",
+      "criticality": "high",
+      "tags": ["edge"],
+      "properties": {"cores": 8, "ram_gb": 32}
+    },
+    {
+      "id": "res-app-gitlab",
+      "kind": "application",
+      "name": "gitlab",
+      "environment": "prod",
+      "status": "active",
+      "owner": "devtools",
+      "criticality": "high",
+      "tags": ["vcs", "ci"]
+    },
+    {
+      "id": "res-db-postgres",
+      "kind": "database",
+      "name": "gitlab-postgres",
+      "environment": "prod",
+      "status": "active",
+      "owner": "platform",
+      "tags": ["postgres"]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel-site-web01",
+      "source_id": "res-site-eu1",
+      "target_id": "res-srv-web01",
+      "kind": "contains"
+    },
+    {
+      "id": "rel-web01-gitlab",
+      "source_id": "res-srv-web01",
+      "target_id": "res-app-gitlab",
+      "kind": "hosts"
+    },
+    {
+      "id": "rel-gitlab-pg",
+      "source_id": "res-app-gitlab",
+      "target_id": "res-db-postgres",
+      "kind": "depends_on"
+    }
+  ]
+}

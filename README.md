@@ -1,0 +1,116 @@
+# Ronce
+
+Self-hosted infrastructure inventory and topology platform. A single
+SQLite database owns a typed graph of resources (servers, applications,
+networks, sites…) and relationships (`hosts`, `depends_on`,
+`contains`…). Humans use the Web UI; agents use REST, MCP or the CLI.
+
+- **API** — `ronced`: Go REST + MCP (Streamable HTTP) on SQLite
+- **Web** — React SPA (Vite, TanStack, Tailwind, React Flow + ELK)
+- **CLI** — `ronce`: thin authenticated client for automation
+- **Spec** — `specs/ronce-spec-v0.1.md`; API contract in `api/openapi.yaml`
+
+### OSI layers
+
+Every resource kind carries an `osi_layer` band: `infra`
+(provider/region/site), `L3` (network, subnet, ip_address, hosts),
+`L4` (load_balancer, firewall, port_listener) or `L7` (application,
+service, database, dns_record, certificate, api_endpoint). L5/L6
+concepts collapse into L7. The Topology page's **OSI layers** view
+stratifies the graph into those bands; custom kinds pick a layer at
+registration.
+
+## Quick start (Docker Compose)
+
+```sh
+# One-time setup secret used to bootstrap the first admin.
+mkdir -p secrets && openssl rand -hex 32 > secrets/bootstrap_secret.txt
+
+docker compose up -d
+docker compose ps
+```
+
+Open http://localhost:8080 — the first-run setup page creates the
+initial admin (it asks for the bootstrap secret). The web proxy is
+published on loopback only; terminate TLS at your own reverse proxy
+before exposing it.
+
+```sh
+docker compose logs -f api web
+docker compose exec api sh        # shell-enabled runtime for inspection
+docker compose exec api ronced backup --output /data/backups/backup.db
+```
+
+## Development
+
+Requires Go ≥ 1.26 and Node ≥ 20 with pnpm (12.x). `air` provides API
+live-reload (e.g. `mise use -g air`).
+
+```sh
+pnpm install
+pnpm dev          # api on :8080 (air), web on :5173 with /api + /mcp proxy
+```
+
+Dev defaults are baked into `dev:api` (insecure cookies on localhost,
+`dev-bootstrap-secret`, `data/dev.db`).
+
+```sh
+pnpm build        # go build ./... + vite build
+pnpm test         # go test ./...
+```
+
+## CLI
+
+```sh
+export RONCE_URL=http://localhost:8080
+export RONCE_TOKEN=rnct_...        # create in Settings → API Tokens
+
+ronce resource list --kind server
+echo '{"kind":"server","name":"web-01"}' | ronce resource create
+ronce resource get <id>
+ronce impact <id>                  # blast radius
+ronce export > backup.json
+ronce mcp                          # stdio MCP bridge for agent hosts
+```
+
+## Backups
+
+Online backups use `VACUUM INTO` — consistent while the server is live:
+
+```sh
+docker compose exec api ronced backup --output /data/backups/ronce-$(date +%F).db
+```
+
+Copy the file off-host. To restore, stop the stack, replace
+`ronce.db` in the data volume with the backup, and start again.
+See `docs/deployment.md`.
+
+## Security notes
+
+- Passwords: Argon2id; sessions: opaque tokens, hashed at rest,
+  HttpOnly + Secure + SameSite=Lax cookies, CSRF-checked mutations.
+- API tokens: shown once, hashed at rest with a non-secret prefix,
+  scoped (`read`/`write`/`retire`/`audit`), revocable instantly.
+- Login is rate-limited; setup is one-shot and protected by the
+  bootstrap secret; the last admin cannot be demoted or disabled.
+- Graph properties reject credential-shaped keys (`password`,
+  `client_secret`, …). Never store secrets in inventory.
+- One API replica owns the database; SQLite WAL on local storage only.
+
+## Layout
+
+```
+cmd/ronced · cmd/ronce    server · CLI
+internal/{domain,service,store/sqlite,graph,auth,httpapi,mcp,cli}
+migrations/                embedded SQL migrations
+web/                       React SPA
+api/openapi.yaml           REST contract
+deploy/                    nginx.conf, swarm.yaml
+compose.yaml               primary install path
+docs/                      deployment, agent examples
+testdata/                  sample import document
+```
+
+## License
+
+Apache-2.0 — see `LICENSE`.

@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+# Ronce API image: ronced (REST + MCP + SQLite).
+# Multi-stage; runtime is Alpine (shell-enabled, non-root) per spec §10.
+
+FROM golang:1.26-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# modernc.org/sqlite is pure Go: static binary, no CGO toolchain needed.
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+    -o /out/ronced ./cmd/ronced
+
+FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+RUN apk add --no-cache ca-certificates tzdata \
+ && addgroup -S ronce -g 10001 \
+ && adduser -S ronce -u 10001 -G ronce -h /data
+COPY --from=build /out/ronced /usr/local/bin/ronced
+RUN mkdir -p /data/backups && chown -R ronce:ronce /data
+
+USER ronce
+WORKDIR /data
+ENV RONCE_ADDR=:8080 \
+    RONCE_DB=/data/ronce.db \
+    RONCE_SECURE_COOKIES=true
+EXPOSE 8080
+VOLUME ["/data"]
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+
+ENTRYPOINT ["ronced"]
+CMD ["serve"]

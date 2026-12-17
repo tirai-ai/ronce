@@ -1,0 +1,5 @@
+{
+  "ignorePatterns": ["dist", "node_modules", "src/components/ui"],
+  "useTabs": false,
+  "printWidth": 100
+}

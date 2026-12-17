@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+# Ronce web image: Vite-built SPA served by unprivileged nginx, which
+# also reverse-proxies /api and /mcp to the api service.
+
+FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS build
+RUN npm install -g pnpm@12.22.0
+WORKDIR /src
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY web/package.json web/
+RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --filter @ronce/web...
+COPY web web
+RUN pnpm --filter @ronce/web build
+
+FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /src/web/dist /usr/share/nginx/html
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1

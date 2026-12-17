@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+# Ronce CLI image: one-shot automation client (`ronce`). Reads
+# RONCE_URL and RONCE_TOKEN; never mounts the database.
+
+FROM golang:1.26-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+    -o /out/ronce ./cmd/ronce
+
+FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+RUN apk add --no-cache ca-certificates \
+ && addgroup -S ronce -g 10001 \
+ && adduser -S ronce -u 10001 -G ronce
+COPY --from=build /out/ronce /usr/local/bin/ronce
+USER ronce
+ENTRYPOINT ["ronce"]

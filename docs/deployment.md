@@ -1,0 +1,110 @@
+# Deploying Ronce
+
+Ronce deploys as two containers (spec §10):
+
+| Service | Image | Role |
+|---|---|---|
+| `api` | `Dockerfile.api` | `ronced`: REST, MCP HTTP, domain services, SQLite — the only DB owner |
+| `web` | `Dockerfile.web` | Unprivileged nginx: SPA assets + `/api` + `/mcp` reverse proxy |
+
+The CLI is optional (`Dockerfile.cli`, or native binaries via
+GoReleaser) and never mounts the database.
+
+## Compose (primary path)
+
+```sh
+mkdir -p secrets
+openssl rand -hex 32 > secrets/bootstrap_secret.txt
+chmod 600 secrets/bootstrap_secret.txt
+
+docker compose up -d
+docker compose ps          # api healthy, web healthy
+```
+
+Browse http://localhost:8080, enter the contents of
+`secrets/bootstrap_secret.txt`, and create the initial admin.
+Setup is one-shot — the endpoint disables itself permanently.
+
+Useful commands:
+
+```sh
+docker compose logs -f api web
+docker inspect "$(docker compose ps -q api)"
+docker compose exec api sh
+docker compose exec web sh
+docker compose exec api ronced backup --output /data/backups/backup.db
+```
+
+### Environment variables (api)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RONCE_ADDR` | `:8080` | listen address |
+| `RONCE_DB` | `data/ronce.db` | SQLite path (`/data/ronce.db` in the image) |
+| `RONCE_SECURE_COOKIES` | `true` | `Secure` cookie flag; set `false` only for local HTTP dev |
+| `RONCE_BOOTSTRAP_SECRET` | — | first-run secret (prefer `_FILE` below) |
+| `RONCE_BOOTSTRAP_SECRET_FILE` | — | path to file containing the secret (Docker secrets) |
+| `RONCE_ALLOWED_ORIGINS` | — | comma-separated `Origin` values permitted on `/mcp` |
+
+### Publish policy
+
+`web` publishes `127.0.0.1:8080:8080` — loopback only. Put TLS in
+front (external reverse proxy) before exposing the port further.
+`api` has no published ports and sits on the internal bridge network.
+
+### Swarm
+
+See `deploy/swarm.yaml`. Key differences:
+
+- `api` binds to a **bind-mounted local directory** on the node labelled
+  `ronce.data=true` (SQLite WAL cannot live on shared/NFS volumes).
+- `update_config: order: stop-first` guarantees one writer.
+- No automatic failover: recovery is restore-backup-on-new-node, then
+  move the label. Do not scale `api` above 1.
+
+```sh
+docker secret create ronce_bootstrap_secret secrets/bootstrap_secret.txt
+mkdir -p /var/lib/ronce && chown 10001:10001 /var/lib/ronce
+docker node update --label-add ronce.data=true "$NODE"
+docker stack deploy -c deploy/swarm.yaml ronce
+```
+
+## Backup and restore
+
+Backups are online and consistent (`VACUUM INTO`) — never copy the live
+`.db` file while the server runs.
+
+```sh
+docker compose exec api ronced backup --output /data/backups/ronce-backup.db
+docker compose cp api:/data/backups/ronce-backup.db ./ronce-backup.db
+```
+
+Restore into a clean deployment:
+
+```sh
+docker compose down
+docker compose run --rm --no-deps -v ./ronce-backup.db:/data/ronce.db api true
+docker compose up -d
+```
+
+Verify: log in, check Inventory and the audit log. `integrity_check`
+runs are covered by `go test ./internal/service` (`TestBackupRestore`).
+
+## Upgrades
+
+1. `docker compose exec api ronced backup` — always back up first.
+2. Pull matching `api`/`web` image tags (they release together).
+3. `docker compose up -d` — migrations run automatically before the
+   server accepts traffic (`/readyz` reports the schema version).
+4. Rollback of an incompatible schema change requires restoring the
+   pre-upgrade backup with the matching old image tag.
+
+## Images
+
+- Multi-stage builds, digest-pinned bases, non-root (UID 10001 api /
+  nginx uid web), read-only rootfs + tmpfs, `cap_drop: ALL`,
+  `no-new-privileges`, resource limits, health checks.
+- Runtime images are Alpine — a shell and `wget` are present for
+  operator inspection; no compilers or extra network tools.
+- Publish linux/amd64 + linux/arm64, matching `api`/`web` tags, with
+  checksums and SBOMs.

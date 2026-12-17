@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — ronce redesign</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] } } }
+    };
+  </script>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 antialiased selection:bg-indigo-500/30">
+  <div class="flex min-h-screen">
+    <!-- Sidebar -->
+    <aside class="hidden md:flex w-60 shrink-0 flex-col border-r border-zinc-200 dark:border-white/[0.08] bg-zinc-100/60 dark:bg-[#0c0c0f]">
+      <div class="flex h-14 items-center justify-between px-4 border-b border-zinc-200 dark:border-white/[0.08]">
+        <a href="index.html" class="flex items-center gap-2.5">
+          <div class="flex size-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30">
+            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+          </div>
+          <span class="text-[15px] font-semibold tracking-tight">ronce</span>
+        </a>
+        <span class="rounded border border-zinc-200 dark:border-white/10 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">v0.1</span>
+      </div>
+
+      <div class="px-3 pt-3">
+        <a href="inventory.html" class="flex items-center justify-between rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-white/[0.03] px-2.5 py-1.5 text-xs text-zinc-500 hover:border-zinc-300 dark:hover:border-white/15 transition">
+          <span class="flex items-center gap-2">
+            <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            Quick jump...
+          </span>
+          <kbd class="rounded bg-zinc-100 dark:bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">&#8984;K</kbd>
+        </a>
+      </div>
+
+      <nav class="flex-1 space-y-0.5 p-3">
+        <a href="dashboard.html" class="flex items-center gap-2.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-3 py-2 text-sm font-medium ring-1 ring-indigo-500/20">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+          Dashboard
+        </a>
+        <a href="inventory.html" class="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+            Inventory
+          </span>
+          <span class="font-mono text-[11px] text-zinc-400">24</span>
+        </a>
+        <a href="topology.html" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 transition">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
+          Topology
+        </a>
+        <a href="impact.html" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 transition">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          Impact
+        </a>
+        <a href="settings.html" class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-white/[0.05] hover:text-zinc-900 dark:hover:text-zinc-100 transition">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          Settings
+        </a>
+      </nav>
+
+      <div class="border-t border-zinc-200 dark:border-white/[0.08] p-3 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="flex size-7 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-semibold text-indigo-500 ring-1 ring-indigo-500/25">AD</span>
+          <div class="leading-tight">
+            <div class="text-xs font-medium">admin</div>
+            <div class="text-[11px] text-zinc-500">role: admin</div>
+          </div>
+        </div>
+        <button onclick="document.documentElement.classList.toggle('dark')" class="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-white/10 transition" title="Toggle theme">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="min-w-0 flex-1 overflow-auto">
+      <div class="mx-auto max-w-6xl px-6 py-7 space-y-6">
+        <!-- Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl font-semibold tracking-tight">Dashboard</h1>
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/20">
+                <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                Graph synced
+              </span>
+            </div>
+            <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Infrastructure inventory health, topology density &amp; documentation coverage</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <a href="topology.html" class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-white/10 transition">
+              View topology
+            </a>
+            <a href="inventory.html" class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 transition shadow-sm shadow-indigo-500/20">
+              + New resource
+            </a>
+          </div>
+        </div>
+
+        <!-- KPI Grid -->
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div class="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-4">
+            <div class="flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <span>RESOURCES</span>
+              <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-500">91% active</span>
+            </div>
+            <div class="mt-2 text-2xl font-semibold tabular-nums tracking-tight">24</div>
+            <div class="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-white/5 flex">
+              <div class="bg-emerald-500" style="width: 82%"></div>
+              <div class="bg-sky-500" style="width: 10%"></div>
+              <div class="bg-amber-500" style="width: 8%"></div>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-4">
+            <div class="flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <span>RELATIONSHIPS</span>
+              <span class="font-mono text-[10px] text-zinc-400">1.58 / node</span>
+            </div>
+            <div class="mt-2 text-2xl font-semibold tabular-nums tracking-tight">38</div>
+            <p class="mt-2.5 text-[11px] text-zinc-500">depends_on (18) &middot; hosts (12) &middot; contains (8)</p>
+          </div>
+
+          <div class="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-4">
+            <div class="flex items-center justify-between text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <span>KINDS</span>
+              <span class="font-mono text-[10px] text-zinc-400">of 17 built-in</span>
+            </div>
+            <div class="mt-2 text-2xl font-semibold tabular-nums tracking-tight">7</div>
+            <p class="mt-2.5 text-[11px] text-zinc-500">server, application, database, site, lb...</p>
+          </div>
+
+          <div class="rounded-xl border border-amber-500/30 bg-amber-500/[0.04] dark:bg-amber-500/[0.06] p-4">
+            <div class="flex items-center justify-between text-xs font-medium text-amber-600 dark:text-amber-400">
+              <span>DOC GAPS</span>
+              <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            </div>
+            <div class="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-amber-600 dark:text-amber-400">4</div>
+            <p class="mt-2.5 text-[11px] text-amber-600/80 dark:text-amber-400/80">2 stale verification &middot; 2 missing owner</p>
+          </div>
+        </div>
+
+        <!-- Middle Grid: By Kind + Recently Changed -->
+        <div class="grid gap-6 lg:grid-cols-5">
+          <div class="lg:col-span-2 rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] p-5">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-sm font-semibold">Inventory by kind</h2>
+              <a href="inventory.html" class="text-xs text-indigo-500 hover:underline">View all</a>
+            </div>
+            <div class="space-y-3">
+              <a href="inventory.html" class="block group">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="font-mono text-blue-500 group-hover:underline">server</span>
+                  <span class="font-mono font-semibold tabular-nums">8</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-zinc-100 dark:bg-white/5 overflow-hidden">
+                  <div class="h-full rounded-full bg-blue-500/80" style="width: 100%"></div>
+                </div>
+              </a>
+              <a href="inventory.html" class="block group">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="font-mono text-emerald-500 group-hover:underline">application</span>
+                  <span class="font-mono font-semibold tabular-nums">6</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-zinc-100 dark:bg-white/5 overflow-hidden">
+                  <div class="h-full rounded-full bg-emerald-500/80" style="width: 75%"></div>
+                </div>
+              </a>
+              <a href="inventory.html" class="block group">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="font-mono text-orange-500 group-hover:underline">database</span>
+                  <span class="font-mono font-semibold tabular-nums">4</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-zinc-100 dark:bg-white/5 overflow-hidden">
+                  <div class="h-full rounded-full bg-orange-500/80" style="width: 50%"></div>
+                </div>
+              </a>
+              <a href="inventory.html" class="block group">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="font-mono text-fuchsia-500 group-hover:underline">site</span>
+                  <span class="font-mono font-semibold tabular-nums">2</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-zinc-100 dark:bg-white/5 overflow-hidden">
+                  <div class="h-full rounded-full bg-fuchsia-500/80" style="width: 25%"></div>
+                </div>
+              </a>
+              <a href="inventory.html" class="block group">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="font-mono text-rose-500 group-hover:underline">load_balancer</span>
+                  <span class="font-mono font-semibold tabular-nums">2</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-zinc-100 dark:bg-white/5 overflow-hidden">
+                  <div class="h-full rounded-full bg-rose-500/80" style="width: 25%"></div>
+                </div>
+              </a>
+              <a href="inventory.html" class="block group">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="font-mono text-lime-500 group-hover:underline">backup</span>
+                  <span class="font-mono font-semibold tabular-nums">2</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-zinc-100 dark:bg-white/5 overflow-hidden">
+                  <div class="h-full rounded-full bg-lime-500/80" style="width: 25%"></div>
+                </div>
+              </a>
+            </div>
+          </div>
+
+          <div class="lg:col-span-3 rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-white/[0.08]">
+              <h2 class="text-sm font-semibold">Recently changed</h2>
+              <span class="font-mono text-[11px] text-zinc-400">Latest 5 mutations</span>
+            </div>
+            <div class="divide-y divide-zinc-200 dark:divide-white/[0.06]">
+              <a href="resource-detail.html" class="flex items-center justify-between px-5 py-3 hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="rounded bg-green-500/15 px-2 py-0.5 font-mono text-[11px] text-green-600 dark:text-green-400">application</span>
+                  <span class="truncate text-sm font-medium">gitlab</span>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Active</span>
+                  <span class="font-mono text-xs text-zinc-400">2m ago</span>
+                </div>
+              </a>
+              <a href="resource-detail.html" class="flex items-center justify-between px-5 py-3 hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="rounded bg-blue-500/15 px-2 py-0.5 font-mono text-[11px] text-blue-600 dark:text-blue-400">server</span>
+                  <span class="truncate text-sm font-medium">web-01</span>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Active</span>
+                  <span class="font-mono text-xs text-zinc-400">4m ago</span>
+                </div>
+              </a>
+              <a href="resource-detail.html" class="flex items-center justify-between px-5 py-3 hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="rounded bg-orange-500/15 px-2 py-0.5 font-mono text-[11px] text-orange-600 dark:text-orange-400">database</span>
+                  <span class="truncate text-sm font-medium">gitlab-postgres</span>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Active</span>
+                  <span class="font-mono text-xs text-zinc-400">1h ago</span>
+                </div>
+              </a>
+              <a href="resource-detail.html" class="flex items-center justify-between px-5 py-3 hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="rounded bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] text-rose-600 dark:text-rose-400">load_balancer</span>
+                  <span class="truncate text-sm font-medium">edge-lb-01</span>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <span class="rounded-full bg-blue-500/15 px-2 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">Planned</span>
+                  <span class="font-mono text-xs text-zinc-400">3h ago</span>
+                </div>
+              </a>
+              <a href="resource-detail.html" class="flex items-center justify-between px-5 py-3 hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="rounded bg-fuchsia-500/15 px-2 py-0.5 font-mono text-[11px] text-fuchsia-600 dark:text-fuchsia-400">site</span>
+                  <span class="truncate text-sm font-medium">eu-central-1 DC</span>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Active</span>
+                  <span class="font-mono text-xs text-zinc-400">1d ago</span>
+                </div>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Documentation Gaps -->
+        <div class="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#111114] overflow-hidden">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-5 py-4 border-b border-zinc-200 dark:border-white/[0.08]">
+            <div>
+              <h2 class="text-sm font-semibold">Documentation gaps</h2>
+              <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Missing owner, backup docs, unknown status or stale verification. Missing docs are not proof of missing operational backup.
+              </p>
+            </div>
+            <span class="rounded-full bg-amber-500/10 px-2.5 py-1 font-mono text-xs text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/20 shrink-0">4 resources</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="border-b border-zinc-200 dark:border-white/[0.06] bg-zinc-50/70 dark:bg-white/[0.02] text-xs font-medium text-zinc-500">
+                <tr>
+                  <th class="px-5 py-2.5">Resource</th>
+                  <th class="px-4 py-2.5">Kind</th>
+                  <th class="px-4 py-2.5">Issues</th>
+                  <th class="px-5 py-2.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-zinc-200 dark:divide-white/[0.06]">
+                <tr class="hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                  <td class="px-5 py-3 font-medium"><a href="resource-detail.html" class="hover:text-indigo-500 hover:underline">web-01</a></td>
+                  <td class="px-4 py-3"><span class="rounded bg-blue-500/15 px-2 py-0.5 font-mono text-xs text-blue-600 dark:text-blue-400">server</span></td>
+                  <td class="px-4 py-3 space-x-1.5">
+                    <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">missing backup documentation</span>
+                    <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">stale verification</span>
+                  </td>
+                  <td class="px-5 py-3 text-right">
+                    <a href="resource-detail.html" class="text-xs font-medium text-indigo-500 hover:underline">Review &rarr;</a>
+                  </td>
+                </tr>
+                <tr class="hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                  <td class="px-5 py-3 font-medium"><a href="resource-detail.html" class="hover:text-indigo-500 hover:underline">gitlab</a></td>
+                  <td class="px-4 py-3"><span class="rounded bg-green-500/15 px-2 py-0.5 font-mono text-xs text-green-600 dark:text-green-400">application</span></td>
+                  <td class="px-4 py-3 space-x-1.5">
+                    <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">missing owner</span>
+                    <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">stale verification</span>
+                  </td>
+                  <td class="px-5 py-3 text-right">
+                    <a href="resource-detail.html" class="text-xs font-medium text-indigo-500 hover:underline">Review &rarr;</a>
+                  </td>
+                </tr>
+                <tr class="hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
+                  <td class="px-5 py-3 font-medium"><a href="resource-detail.html" class="hover:text-indigo-500 hover:underline">redis-cache</a></td>
+                  <td class="px-4 py-3"><span class="rounded bg-orange-500/15 px-2 py-0.5 font-mono text-xs text-orange-600 dark:text-orange-400">database</span></td>
+                  <td class="px-4 py-3 space-x-1.5">
+                    <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">unknown status</span>
+                  </td>
+                  <td class="px-5 py-3 text-right">
+                    <a href="resource-detail.html" class="text-xs font-medium text-indigo-500 hover:underline">Review &rarr;</a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

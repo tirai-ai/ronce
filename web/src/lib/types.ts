@@ -1,0 +1,171 @@
+export interface Resource {
+  id: string;
+  kind: string;
+  name: string;
+  description: string;
+  environment: string;
+  status: string;
+  owner: string;
+  criticality: string;
+  tags: string[];
+  properties: Record<string, unknown>;
+  source: string;
+  verified_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Relationship {
+  id: string;
+  source_id: string;
+  target_id: string;
+  kind: string;
+  properties: Record<string, unknown> | null;
+  source: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type OSILayer = "infra" | "L3" | "L4" | "L7";
+
+export const OSI_LAYERS: OSILayer[] = ["infra", "L3", "L4", "L7"];
+
+export interface Kind {
+  id: string;
+  name: string;
+  description: string;
+  built_in: boolean;
+  osi_layer?: OSILayer;
+  created_at: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  role: "admin" | "editor" | "viewer";
+  active: boolean;
+  must_reset_password: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Actor {
+  type: string;
+  id: string;
+  name: string;
+  role: string;
+  scopes: string[];
+}
+
+export interface Me {
+  actor: Actor;
+  user?: User;
+}
+
+export interface APIToken {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface CreatedToken {
+  token: APIToken;
+  secret: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  actor_id: string;
+  actor_type: string;
+  actor_name: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  request_id: string;
+  before?: unknown;
+  after?: unknown;
+  created_at: string;
+}
+
+export interface Page<T> {
+  data: T[];
+  next_cursor: string;
+  has_more: boolean;
+}
+
+export interface NodeWithDepth {
+  resource: Resource;
+  depth: number;
+  via: string;
+}
+
+export interface AnalysisResult {
+  root: string;
+  nodes: NodeWithDepth[];
+  truncated: boolean;
+  depth: number;
+  kinds: string[];
+  assumptions: string[];
+}
+
+export interface NeighborResult {
+  resource: Resource;
+  edges: Relationship[];
+  nodes: Resource[];
+  truncated: boolean;
+}
+
+export interface TopologyResult {
+  nodes: Resource[];
+  edges: Relationship[];
+  truncated: boolean;
+  depth: number;
+}
+
+export interface Dashboard {
+  counts: Record<string, number>;
+  total: number;
+  edges: number;
+  recently_changed: Resource[];
+  documentation_gaps: number;
+}
+
+export interface DocumentationGap {
+  resource: Resource;
+  issues: string[];
+}
+
+export interface GraphDocument {
+  version: number;
+  exported_at: string;
+  resource_kinds?: Kind[];
+  relationship_kinds?: Kind[];
+  resources: Resource[];
+  relationships: Relationship[];
+}
+
+export interface ImportReport {
+  valid: boolean;
+  resources_total: number;
+  edges_total: number;
+  resources_created: number;
+  edges_created: number;
+  skipped: number;
+  conflicts: string[];
+  errors: string[];
+}
+
+export interface APIError {
+  code: string;
+  message: string;
+  details?: unknown;
+  request_id: string;
+}

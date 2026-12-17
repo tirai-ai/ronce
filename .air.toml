@@ -1,0 +1,15 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  entrypoint = ["./tmp/ronced", "serve"]
+  cmd = "go build -o ./tmp/ronced ./cmd/ronced"
+  include_ext = ["go", "sql"]
+  exclude_dir = ["tmp", "web", "node_modules", "testdata", "specs", "deploy", "docs", "api"]
+  delay = 500
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = 1500
+
+[misc]
+  clean_on_exit = true

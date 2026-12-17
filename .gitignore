@@ -1,0 +1,16 @@
+# dev/build artifacts
+tmp/
+data/
+bin/
+node_modules/
+dist/
+
+# os/editor
+.DS_Store
+*.swp
+
+# local env
+.env
+.env.local
+secrets/*.txt
+!secrets/*.example
