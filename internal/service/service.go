@@ -26,6 +26,7 @@ type Service struct {
 	db              *sqlite.DB
 	bootstrapSecret string
 	secureCookies   bool
+	seedDemo        bool
 	idleTTL         time.Duration
 	absoluteTTL     time.Duration
 }
@@ -34,8 +35,10 @@ type Service struct {
 type Config struct {
 	BootstrapSecret string
 	SecureCookies   bool
-	IdleTTL         time.Duration
-	AbsoluteTTL     time.Duration
+	// SeedDemo imports the bundled demo topology during first-run setup.
+	SeedDemo    bool
+	IdleTTL     time.Duration
+	AbsoluteTTL time.Duration
 }
 
 func New(db *sqlite.DB, cfg Config) *Service {
@@ -49,6 +52,7 @@ func New(db *sqlite.DB, cfg Config) *Service {
 		db:              db,
 		bootstrapSecret: cfg.BootstrapSecret,
 		secureCookies:   cfg.SecureCookies,
+		seedDemo:        cfg.SeedDemo,
 		idleTTL:         cfg.IdleTTL,
 		absoluteTTL:     cfg.AbsoluteTTL,
 	}

@@ -86,6 +86,7 @@ func serveCmd() *cobra.Command {
 			svc := service.New(db, service.Config{
 				BootstrapSecret: bootstrapSecret(),
 				SecureCookies:   secureCookies,
+				SeedDemo:        envOr("RONCE_SEED_DEMO", "true") == "true",
 			})
 
 			mux := http.NewServeMux()

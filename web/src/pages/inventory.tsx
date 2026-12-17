@@ -36,10 +36,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import type { Kind, Resource } from "@/lib/types";
-
-export const STATUSES = ["planned", "active", "retired", "unknown"] as const;
-export const ENVS = ["production", "staging", "development"] as const;
+import { ENVS, STATUSES, type Kind, type Resource } from "@/lib/types";
 
 export function InventoryPage() {
   const navigate = useNavigate();

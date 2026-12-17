@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "id": "seed-provider-acme",
+      "kind": "provider",
+      "name": "acme-cloud",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "tags": ["cloud"],
+      "properties": {"account": "prod", "tier": "enterprise"},
+      "verified_at": "2026-12-15T00:00:00Z"
+    },
+    {
+      "id": "seed-region-jkt",
+      "kind": "region",
+      "name": "ap-southeast-3",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "properties": {"city": "jakarta"}
+    },
+    {
+      "id": "seed-site-dc1",
+      "kind": "site",
+      "name": "jkt-dc-1",
+      "environment": "production",
+      "status": "active",
+      "owner": "infra",
+      "properties": {"racks": 12}
+    },
+    {
+      "id": "seed-net-prod",
+      "kind": "network",
+      "name": "prod-vpc",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "properties": {"cidr": "10.0.0.0/16"},
+      "verified_at": "2026-12-15T00:00:00Z"
+    },
+    {
+      "id": "seed-sub-web",
+      "kind": "subnet",
+      "name": "prod-web",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "properties": {"cidr": "10.0.1.0/24"}
+    },
+    {
+      "id": "seed-sub-data",
+      "kind": "subnet",
+      "name": "prod-data",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "properties": {"cidr": "10.0.2.0/24"}
+    },
+    {
+      "id": "seed-srv-web01",
+      "kind": "server",
+      "name": "web-01",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "criticality": "high",
+      "tags": ["edge"],
+      "properties": {"cores": 8, "ram_gb": 32, "os": "debian-13", "private_ip": "10.0.1.11"},
+      "verified_at": "2026-12-15T00:00:00Z"
+    },
+    {
+      "id": "seed-srv-web02",
+      "kind": "server",
+      "name": "web-02",
+      "environment": "production",
+      "status": "active",
+      "criticality": "high",
+      "tags": ["edge"],
+      "properties": {"cores": 8, "ram_gb": 32, "os": "debian-13", "private_ip": "10.0.1.12"}
+    },
+    {
+      "id": "seed-srv-web03",
+      "kind": "server",
+      "name": "web-03",
+      "environment": "staging",
+      "status": "planned",
+      "owner": "platform",
+      "tags": ["edge"],
+      "properties": {"cores": 8, "ram_gb": 32}
+    },
+    {
+      "id": "seed-srv-db01",
+      "kind": "server",
+      "name": "db-01",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "criticality": "critical",
+      "properties": {"cores": 16, "ram_gb": 64, "os": "debian-13", "private_ip": "10.0.2.11"}
+    },
+    {
+      "id": "seed-ip-edge",
+      "kind": "ip_address",
+      "name": "203.0.113.10",
+      "environment": "production",
+      "status": "active",
+      "owner": "netsec",
+      "properties": {"scope": "public"}
+    },
+    {
+      "id": "seed-stor-snap",
+      "kind": "storage",
+      "name": "db-snapshots",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "properties": {"type": "object-store", "bucket": "acme-db-snapshots"}
+    },
+    {
+      "id": "seed-fw-edge",
+      "kind": "firewall",
+      "name": "edge-fw",
+      "environment": "production",
+      "status": "active",
+      "owner": "netsec",
+      "properties": {"ruleset": "edge-default"}
+    },
+    {
+      "id": "seed-lb-edge",
+      "kind": "load_balancer",
+      "name": "edge-lb",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "criticality": "high",
+      "properties": {"vip": "203.0.113.10", "algorithm": "round_robin"},
+      "verified_at": "2026-12-15T00:00:00Z"
+    },
+    {
+      "id": "seed-port-443",
+      "kind": "port_listener",
+      "name": "https-443",
+      "environment": "production",
+      "status": "active",
+      "properties": {"port": 443, "protocol": "tcp", "tls": true}
+    },
+    {
+      "id": "seed-dns-shop",
+      "kind": "dns_record",
+      "name": "shop.acme.example",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "properties": {"type": "A", "ttl": 300}
+    },
+    {
+      "id": "seed-dns-legacy",
+      "kind": "dns_record",
+      "name": "legacy.acme.example",
+      "environment": "production",
+      "status": "retired",
+      "properties": {"type": "CNAME"}
+    },
+    {
+      "id": "seed-cert-star",
+      "kind": "certificate",
+      "name": "wildcard-*.acme.example",
+      "environment": "production",
+      "status": "active",
+      "owner": "netsec",
+      "properties": {"cn": "*.acme.example", "issuer": "letsencrypt", "expires": "2027-03-01"}
+    },
+    {
+      "id": "seed-app-shop",
+      "kind": "application",
+      "name": "shop-web",
+      "environment": "production",
+      "status": "active",
+      "owner": "shop-team",
+      "criticality": "high",
+      "tags": ["frontend"],
+      "properties": {"repo": "acme/shop-web", "version": "1.42.0"},
+      "verified_at": "2026-12-15T00:00:00Z"
+    },
+    {
+      "id": "seed-svc-checkout",
+      "kind": "service",
+      "name": "checkout-api",
+      "environment": "production",
+      "status": "active",
+      "owner": "shop-team",
+      "criticality": "critical",
+      "tags": ["backend", "payments"],
+      "properties": {"repo": "acme/checkout-api", "version": "3.7.1"}
+    },
+    {
+      "id": "seed-db-pg",
+      "kind": "database",
+      "name": "shop-postgres",
+      "environment": "production",
+      "status": "active",
+      "owner": "platform",
+      "criticality": "critical",
+      "tags": ["postgres"],
+      "properties": {"engine": "postgres", "version": "17.2", "size_gb": 120},
+      "verified_at": "2026-12-15T00:00:00Z"
+    },
+    {
+      "id": "seed-api-checkout",
+      "kind": "api_endpoint",
+      "name": "POST /api/v1/checkout",
+      "environment": "production",
+      "status": "active",
+      "properties": {"method": "POST", "path": "/api/v1/checkout"}
+    }
+  ],
+  "relationships": [
+    {"id": "seed-rel-01", "source_id": "seed-provider-acme", "target_id": "seed-region-jkt", "kind": "contains"},
+    {"id": "seed-rel-02", "source_id": "seed-region-jkt", "target_id": "seed-site-dc1", "kind": "contains"},
+    {"id": "seed-rel-03", "source_id": "seed-site-dc1", "target_id": "seed-net-prod", "kind": "contains"},
+    {"id": "seed-rel-04", "source_id": "seed-net-prod", "target_id": "seed-sub-web", "kind": "contains"},
+    {"id": "seed-rel-05", "source_id": "seed-net-prod", "target_id": "seed-sub-data", "kind": "contains"},
+    {"id": "seed-rel-06", "source_id": "seed-sub-web", "target_id": "seed-srv-web01", "kind": "contains"},
+    {"id": "seed-rel-07", "source_id": "seed-sub-web", "target_id": "seed-srv-web02", "kind": "contains"},
+    {"id": "seed-rel-08", "source_id": "seed-sub-web", "target_id": "seed-srv-web03", "kind": "contains"},
+    {"id": "seed-rel-09", "source_id": "seed-sub-web", "target_id": "seed-lb-edge", "kind": "contains"},
+    {"id": "seed-rel-10", "source_id": "seed-sub-data", "target_id": "seed-srv-db01", "kind": "contains"},
+    {"id": "seed-rel-11", "source_id": "seed-sub-data", "target_id": "seed-stor-snap", "kind": "contains"},
+    {"id": "seed-rel-12", "source_id": "seed-dns-shop", "target_id": "seed-lb-edge", "kind": "routes_to"},
+    {"id": "seed-rel-13", "source_id": "seed-fw-edge", "target_id": "seed-lb-edge", "kind": "connects_to"},
+    {"id": "seed-rel-14", "source_id": "seed-lb-edge", "target_id": "seed-ip-edge", "kind": "hosts"},
+    {"id": "seed-rel-15", "source_id": "seed-lb-edge", "target_id": "seed-port-443", "kind": "hosts"},
+    {"id": "seed-rel-16", "source_id": "seed-lb-edge", "target_id": "seed-cert-star", "kind": "hosts"},
+    {"id": "seed-rel-17", "source_id": "seed-port-443", "target_id": "seed-app-shop", "kind": "routes_to"},
+    {"id": "seed-rel-18", "source_id": "seed-srv-web01", "target_id": "seed-app-shop", "kind": "hosts"},
+    {"id": "seed-rel-19", "source_id": "seed-srv-web02", "target_id": "seed-app-shop", "kind": "hosts"},
+    {"id": "seed-rel-20", "source_id": "seed-app-shop", "target_id": "seed-svc-checkout", "kind": "depends_on"},
+    {"id": "seed-rel-21", "source_id": "seed-svc-checkout", "target_id": "seed-api-checkout", "kind": "contains"},
+    {"id": "seed-rel-22", "source_id": "seed-svc-checkout", "target_id": "seed-db-pg", "kind": "depends_on"},
+    {"id": "seed-rel-23", "source_id": "seed-srv-db01", "target_id": "seed-db-pg", "kind": "hosts"},
+    {"id": "seed-rel-24", "source_id": "seed-db-pg", "target_id": "seed-stor-snap", "kind": "backs_up_to"}
+  ]
+}

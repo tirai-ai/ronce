@@ -52,7 +52,21 @@ pnpm dev          # api on :8080 (air), web on :5173 with /api + /mcp proxy
 ```
 
 Dev defaults are baked into `dev:api` (insecure cookies on localhost,
-`dev-bootstrap-secret`, `data/dev.db`).
+`data/dev.db`). The web dev server waits for `/healthz` before starting.
+
+On first run, open http://localhost:5173/setup and enter the bootstrap
+secret `dev-bootstrap-secret` to create the initial admin — the random
+`secrets/bootstrap_secret.txt` from the Compose quick start is **not**
+used in dev. To use a custom secret in dev, export
+`RONCE_BOOTSTRAP_SECRET_FILE=secrets/bootstrap_secret.txt` before
+`pnpm dev` (the file takes precedence over the inline env var; a
+`RONCE_BOOTSTRAP_SECRET` exported in your shell is overridden by the
+`dev:api` script).
+
+First-run setup also imports a bundled demo topology (provider → site →
+VPC → subnets → hosts → LB/firewall → app/db) so the graph isn't empty;
+IDs are prefixed `seed-` and source `import`. Disable with
+`RONCE_SEED_DEMO=false`.
 
 ```sh
 pnpm build        # go build ./... + vite build

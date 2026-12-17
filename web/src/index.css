@@ -193,6 +193,14 @@
   --series-5: #e0438a;
 }
 
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+}
+
 @media (min-resolution: 2dppx) {
   :root {
     --hairline: 0.5px;

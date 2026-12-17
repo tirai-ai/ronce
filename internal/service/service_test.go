@@ -506,6 +506,52 @@ func TestSetupLoginSession(t *testing.T) {
 	_ = pair2
 }
 
+func TestSetupSeedsDemoGraph(t *testing.T) {
+	sqlite.SetMigrations(migrations.FS)
+	db, err := sqlite.Open(context.Background(),
+		filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	svc := service.New(db, service.Config{BootstrapSecret: "test-secret", SeedDemo: true})
+	ctx := context.Background()
+
+	if _, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", "r1"); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	page, err := svc.ListResources(ctx, admin, sqlite.ResourceFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Data) == 0 {
+		t.Fatal("setup did not seed the demo graph")
+	}
+	var spansL3, spansL4, spansL7 bool
+	kinds, _ := svc.ListResourceKinds(ctx, admin)
+	layers := map[string]string{}
+	for _, k := range kinds {
+		layers[k.Name] = k.OSILayer
+	}
+	for _, r := range page.Data {
+		switch layers[r.Kind] {
+		case domain.LayerL3:
+			spansL3 = true
+		case domain.LayerL4:
+			spansL4 = true
+		case domain.LayerL7:
+			spansL7 = true
+		}
+	}
+	if !spansL3 || !spansL4 || !spansL7 {
+		t.Fatalf("seed should span L3/L4/L7, got L3=%v L4=%v L7=%v", spansL3, spansL4, spansL7)
+	}
+	edges, err := svc.ListRelationships(ctx, admin, sqlite.RelationshipFilter{Limit: 100})
+	if err != nil || len(edges.Data) == 0 {
+		t.Fatalf("seed should create relationships: %v", err)
+	}
+}
+
 func TestAuditWrittenInSameTx(t *testing.T) {
 	svc := newTestSvc(t)
 	ctx := context.Background()

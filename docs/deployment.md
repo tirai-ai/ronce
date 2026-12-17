@@ -44,6 +44,7 @@ docker compose exec api ronced backup --output /data/backups/backup.db
 | `RONCE_SECURE_COOKIES` | `true` | `Secure` cookie flag; set `false` only for local HTTP dev |
 | `RONCE_BOOTSTRAP_SECRET` | — | first-run secret (prefer `_FILE` below) |
 | `RONCE_BOOTSTRAP_SECRET_FILE` | — | path to file containing the secret (Docker secrets) |
+| `RONCE_SEED_DEMO` | `true` | import the demo topology (infra→L7) during first-run setup; set `false` for an empty graph |
 | `RONCE_ALLOWED_ORIGINS` | — | comma-separated `Origin` values permitted on `/mcp` |
 
 ### Publish policy

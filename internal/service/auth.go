@@ -76,6 +76,11 @@ func (s *Service) Setup(ctx context.Context, bootstrapSecret, username, password
 		return audit(ctx, tx, domain.Actor{Type: "user", ID: u.ID, Name: u.Username},
 			requestID, "setup", "user", u.ID, nil, map[string]any{"username": u.Username, "role": u.Role})
 	})
+	// Seed the demo topology so the first sign-in isn't an empty graph.
+	if s.seedDemo {
+		s.SeedGraph(ctx, domain.Actor{Type: "user", ID: u.ID, Name: u.Username, Role: u.Role},
+			requestID)
+	}
 	return s.newSession(ctx, u)
 }
 
