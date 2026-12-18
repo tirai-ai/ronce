@@ -6,6 +6,8 @@
 name: ronce
 
 secrets:
+  # Non-swarm compose bind-mounts the file as-is — it must be readable
+  # by UID 10001 in the api container (chmod 644, or chown 10001).
   bootstrap_secret:
     file: ./secrets/bootstrap_secret.txt
 

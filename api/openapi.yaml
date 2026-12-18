@@ -8,10 +8,16 @@ info:
     All paths are relative to `/api/v1`. Two credential types:
 
     - **Browser session** — `ronce_session` HttpOnly cookie set by
-      `/auth/setup` or `/auth/login`. Mutations must echo the readable
-      `ronce_csrf` cookie in the `X-CSRF-Token` header.
+      `/auth/setup`, `/auth/login` or an OAuth callback. Mutations must
+      echo the readable `ronce_csrf` cookie in the `X-CSRF-Token` header.
     - **Bearer token** — `Authorization: Bearer rnc_...` API tokens with
       `read`, `write`, `retire` and `audit` scopes.
+
+    Authorization is a static permission matrix: roles
+    (`admin`/`editor`/`viewer`) and token scopes each map to a fixed
+    permission set (`graph:read`, `graph:write`, `graph:retire`,
+    `audit:read`, `users:manage`, `tokens:manage`). `/auth/me` reports
+    the caller's resolved permissions.
 
     Updates and deletes require `If-Match: <version>` (optimistic
     concurrency; `412` on stale versions). Creates and imports accept an
@@ -62,7 +68,10 @@ paths:
               properties:
                 secret: { type: string, description: One-time bootstrap secret }
                 username: { type: string }
-                password: { type: string, minLength: 12 }
+                password: { type: string, minLength: 10 }
+                seed_demo:
+                  type: boolean
+                  description: Import the bundled demo topology during setup; omit to accept the server default (RONCE_SEED_DEMO)
       responses:
         "201":
           description: Admin created; session cookies set
@@ -125,8 +134,85 @@ paths:
                     type: object
                     properties:
                       actor: { $ref: "#/components/schemas/Actor" }
+                      permissions:
+                        type: array
+                        items: { type: string }
+                        description: Resolved permission set for the actor (role or token scopes)
                       user: { $ref: "#/components/schemas/User" }
+                      has_password:
+                        type: boolean
+                        description: Session users only — false for OAuth-only accounts
+                      oauth_providers:
+                        type: array
+                        items: { type: string }
+                        description: Session users only — linked OAuth provider IDs
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/providers:
+    get:
+      tags: [auth]
+      summary: List enabled OAuth login providers
+      description: Public — the login page reads this before any session exists.
+      operationId: authProviders
+      responses:
+        "200":
+          description: Enabled providers (empty when OAuth is not configured)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuthProvider" }
+  /auth/oauth/{provider}:
+    get:
+      tags: [auth]
+      summary: Begin the OAuth redirect flow
+      description: |
+        Browser navigation endpoint — not a JSON API. Sets short-lived
+        `ronce_oauth_state` and `ronce_oauth_verifier` (PKCE) cookies,
+        then 302s to the provider's consent screen.
+      operationId: oauthBegin
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [google] }
+      responses:
+        "302":
+          description: Redirect to the provider's authorization URL
+        "404": { $ref: "#/components/responses/NotFound" }
+  /auth/oauth/{provider}/callback:
+    get:
+      tags: [auth]
+      summary: OAuth provider callback — completes login
+      description: |
+        Browser navigation endpoint. Verifies the state cookie, exchanges
+        the code (PKCE), links or provisions the account (new accounts
+        become `viewer`; enabled domain allowlist applies), then 302s to
+        `/` with session cookies set. Failures 302 to
+        `/login?error=<code>` — e.g. `oauth_denied`, `oauth_state`,
+        `oauth_domain`, `oauth_email`, `user_disabled`, `rate_limited`.
+      operationId: oauthCallback
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [google] }
+        - name: code
+          in: query
+          schema: { type: string }
+        - name: state
+          in: query
+          schema: { type: string }
+        - name: error
+          in: query
+          schema: { type: string }
+          description: Provider-side error (e.g. access_denied)
+      responses:
+        "302":
+          description: Redirect to `/` on success, `/login?error=…` on failure
+        "404": { $ref: "#/components/responses/NotFound" }
   /auth/password:
     post:
       tags: [auth]
@@ -142,7 +228,7 @@ paths:
               required: [current_password, new_password]
               properties:
                 current_password: { type: string }
-                new_password: { type: string, minLength: 12 }
+                new_password: { type: string, minLength: 10 }
       responses:
         "200":
           description: Password changed; session invalidated
@@ -179,7 +265,7 @@ paths:
               required: [username, password, role]
               properties:
                 username: { type: string }
-                password: { type: string, minLength: 12 }
+                password: { type: string, minLength: 10 }
                 role: { type: string, enum: [admin, editor, viewer] }
       responses:
         "201":
@@ -227,7 +313,7 @@ paths:
               type: object
               required: [password]
               properties:
-                password: { type: string, minLength: 12 }
+                password: { type: string, minLength: 10 }
       responses:
         "200":
           description: Reset
@@ -821,7 +907,11 @@ components:
       properties:
         data:
           type: object
-          properties: { required: { type: boolean } }
+          properties:
+            required: { type: boolean }
+            seed_available:
+              type: boolean
+              description: Whether the server offers the demo-topology import at setup (RONCE_SEED_DEMO)
 
     AuthResponse:
       type: object

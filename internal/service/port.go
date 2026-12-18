@@ -107,7 +107,7 @@ type ImportReport struct {
 
 // ValidateImport checks a document without writing anything.
 func (s *Service) ValidateImport(ctx context.Context, actor domain.Actor, doc *GraphDocument) (*ImportReport, error) {
-	if !actor.CanMutate() {
+	if !actor.Can(domain.PermGraphWrite) {
 		return nil, domain.NewErr(403, "forbidden", "write scope or editor role required")
 	}
 	return s.validateImport(ctx, doc), nil
@@ -200,7 +200,7 @@ func (s *Service) validateImport(ctx context.Context, doc *GraphDocument) *Impor
 // claim), contains must stay acyclic, and built-in kinds never
 // self-loop.
 func (s *Service) ImportGraph(ctx context.Context, actor domain.Actor, requestID string, doc *GraphDocument, skipConflicts bool, idemKey string) (*ImportReport, error) {
-	if !actor.CanMutate() {
+	if !actor.Can(domain.PermGraphWrite) {
 		return nil, domain.NewErr(403, "forbidden", "write scope or editor role required")
 	}
 	rep := s.validateImport(ctx, doc)

@@ -15,7 +15,7 @@ func scanUser(row interface{ Scan(...any) error }) (*domain.User, error) {
 	var u domain.User
 	var active, mustReset int
 	var createdAt, updatedAt string
-	err := row.Scan(&u.ID, &u.Username, &u.Role, &active, &mustReset,
+	err := row.Scan(&u.ID, &u.Username, &u.Email, &u.Role, &active, &mustReset,
 		&createdAt, &updatedAt)
 	if err != nil {
 		return nil, err
@@ -27,7 +27,28 @@ func scanUser(row interface{ Scan(...any) error }) (*domain.User, error) {
 	return &u, nil
 }
 
-const userCols = `id, username, role, active, must_reset_password, created_at, updated_at`
+const userCols = `id, username, email, role, active, must_reset_password, created_at, updated_at`
+
+// scanUserWithHash scans userCols + password_hash (credential checks).
+func scanUserWithHash(row interface{ Scan(...any) error }) (*domain.User, string, error) {
+	var u domain.User
+	var hash string
+	var active, mustReset int
+	var createdAt, updatedAt string
+	err := row.Scan(&u.ID, &u.Username, &u.Email, &u.Role, &active, &mustReset,
+		&createdAt, &updatedAt, &hash)
+	if err == sql.ErrNoRows {
+		return nil, "", domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	u.Active = active == 1
+	u.MustReset = mustReset == 1
+	u.CreatedAt, _ = parseTime(createdAt)
+	u.UpdatedAt, _ = parseTime(updatedAt)
+	return &u, hash, nil
+}
 
 func (db *DB) ListUsers(ctx context.Context) ([]domain.User, error) {
 	rows, err := db.Read.QueryContext(ctx,
@@ -60,65 +81,44 @@ func (db *DB) GetUser(ctx context.Context, id string) (*domain.User, error) {
 func (db *DB) GetUserByName(ctx context.Context, username string) (*domain.User, string, error) {
 	row := db.Read.QueryRowContext(ctx,
 		`SELECT `+userCols+`, password_hash FROM users WHERE username = ?`, username)
-	var u domain.User
-	var hash string
-	var active, mustReset int
-	var createdAt, updatedAt string
-	err := row.Scan(&u.ID, &u.Username, &u.Role, &active, &mustReset,
-		&createdAt, &updatedAt, &hash)
+	return scanUserWithHash(row)
+}
+
+// GetUserByEmail finds a user by email (case-insensitive) for OAuth
+// account linking. Empty-email rows never match.
+func (db *DB) GetUserByEmail(ctx context.Context, email string) (*domain.User, error) {
+	row := db.Read.QueryRowContext(ctx,
+		`SELECT `+userCols+` FROM users WHERE email = ? COLLATE NOCASE AND email <> ''`, email)
+	u, err := scanUser(row)
 	if err == sql.ErrNoRows {
-		return nil, "", domain.ErrNotFound
+		return nil, domain.ErrNotFound
 	}
-	if err != nil {
-		return nil, "", err
+	return u, err
+}
+
+// GetUserByEmailInTx is the in-transaction variant for link/provision.
+func GetUserByEmailInTx(ctx context.Context, tx *sql.Tx, email string) (*domain.User, error) {
+	row := tx.QueryRowContext(ctx,
+		`SELECT `+userCols+` FROM users WHERE email = ? COLLATE NOCASE AND email <> ''`, email)
+	u, err := scanUser(row)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrNotFound
 	}
-	u.Active = active == 1
-	u.MustReset = mustReset == 1
-	u.CreatedAt, _ = parseTime(createdAt)
-	u.UpdatedAt, _ = parseTime(updatedAt)
-	return &u, hash, nil
+	return u, err
 }
 
 // GetUserWithHash returns user + password hash for credential checks.
 func (db *DB) GetUserWithHash(ctx context.Context, id string) (*domain.User, string, error) {
 	row := db.Read.QueryRowContext(ctx,
 		`SELECT `+userCols+`, password_hash FROM users WHERE id = ?`, id)
-	var u domain.User
-	var hash string
-	var active, mustReset int
-	var createdAt, updatedAt string
-	err := row.Scan(&u.ID, &u.Username, &u.Role, &active, &mustReset,
-		&createdAt, &updatedAt, &hash)
-	if err == sql.ErrNoRows {
-		return nil, "", domain.ErrNotFound
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	u.Active = active == 1
-	u.MustReset = mustReset == 1
-	return &u, hash, nil
+	return scanUserWithHash(row)
 }
 
 // GetUserPasswordHashInTx returns user + hash inside a tx.
 func GetUserPasswordHashInTx(ctx context.Context, tx *sql.Tx, id string) (*domain.User, string, error) {
 	row := tx.QueryRowContext(ctx,
 		`SELECT `+userCols+`, password_hash FROM users WHERE id = ?`, id)
-	var u domain.User
-	var hash string
-	var active, mustReset int
-	var createdAt, updatedAt string
-	err := row.Scan(&u.ID, &u.Username, &u.Role, &active, &mustReset,
-		&createdAt, &updatedAt, &hash)
-	if err == sql.ErrNoRows {
-		return nil, "", domain.ErrNotFound
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	u.Active = active == 1
-	u.MustReset = mustReset == 1
-	return &u, hash, nil
+	return scanUserWithHash(row)
 }
 
 // GetUserInTx returns one user inside tx for read-modify-write.
@@ -163,13 +163,15 @@ func (db *DB) CreateUser(ctx context.Context, u *domain.User, passwordHash strin
 	})
 }
 
-// CreateUserInTx inserts a user inside tx.
+// CreateUserInTx inserts a user inside tx. OAuth-only users pass an
+// empty passwordHash — argon parsing rejects it, so password login is
+// impossible until an admin sets one.
 func CreateUserInTx(ctx context.Context, tx *sql.Tx, u *domain.User, passwordHash string) error {
 	ts := now()
 	_, err := tx.ExecContext(ctx, `INSERT INTO users
-		(id, username, password_hash, role, active, must_reset_password, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?)`,
-		u.ID, u.Username, passwordHash, u.Role, boolToInt(u.Active),
+		(id, username, email, password_hash, role, active, must_reset_password, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?)`,
+		u.ID, u.Username, u.Email, passwordHash, u.Role, boolToInt(u.Active),
 		boolToInt(u.MustReset), ts, ts)
 	if isUniqueViolation(err) {
 		return domain.NewErr(409, "conflict", "username already exists")
@@ -189,9 +191,9 @@ func (db *DB) UpdateUser(ctx context.Context, u *domain.User) error {
 // UpdateUserInTx writes a merged user row inside tx.
 func UpdateUserInTx(ctx context.Context, tx *sql.Tx, u *domain.User) error {
 	res, err := tx.ExecContext(ctx, `UPDATE users SET
-		username=?, role=?, active=?, must_reset_password=?, updated_at=?
+		username=?, email=?, role=?, active=?, must_reset_password=?, updated_at=?
 		WHERE id=?`,
-		u.Username, u.Role, boolToInt(u.Active), boolToInt(u.MustReset), now(), u.ID)
+		u.Username, u.Email, u.Role, boolToInt(u.Active), boolToInt(u.MustReset), now(), u.ID)
 	if isUniqueViolation(err) {
 		return domain.NewErr(409, "conflict", "username already exists")
 	}
@@ -241,6 +243,59 @@ func RevokeUserSessionsInTx(ctx context.Context, tx *sql.Tx, userID string) erro
 	_, err := tx.ExecContext(ctx,
 		`UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL`, now(), userID)
 	return err
+}
+
+// ---- OAuth identities ----
+
+// UsernameExistsInTx reports whether a username is taken (users.username
+// is UNIQUE COLLATE NOCASE, so plain = matches case-insensitively).
+func UsernameExistsInTx(ctx context.Context, tx *sql.Tx, username string) (bool, error) {
+	var n int
+	err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM users WHERE username=?`, username).Scan(&n)
+	return n > 0, err
+}
+
+// GetOAuthUserIDInTx resolves a provider identity to a local user ID.
+func GetOAuthUserIDInTx(ctx context.Context, tx *sql.Tx, provider, subject string) (string, error) {
+	var userID string
+	err := tx.QueryRowContext(ctx,
+		`SELECT user_id FROM oauth_identities WHERE provider=? AND subject=?`,
+		provider, subject).Scan(&userID)
+	if err == sql.ErrNoRows {
+		return "", domain.ErrNotFound
+	}
+	return userID, err
+}
+
+// CreateOAuthIdentityInTx links a provider identity to a user.
+func CreateOAuthIdentityInTx(ctx context.Context, tx *sql.Tx, id, userID, provider, subject, email string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO oauth_identities
+		(id, user_id, provider, subject, email) VALUES (?,?,?,?,?)`,
+		id, userID, provider, subject, email)
+	if isUniqueViolation(err) {
+		return domain.NewErr(409, "conflict", "identity already linked")
+	}
+	return err
+}
+
+// ListOAuthProviders returns provider names linked to a user.
+func (db *DB) ListOAuthProviders(ctx context.Context, userID string) ([]string, error) {
+	rows, err := db.Read.QueryContext(ctx,
+		`SELECT provider FROM oauth_identities WHERE user_id=? ORDER BY provider`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // ---- Sessions ----

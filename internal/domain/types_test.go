@@ -11,33 +11,55 @@ import (
 
 func TestActorAuthorizationMatrix(t *testing.T) {
 	cases := []struct {
-		name                        string
-		actor                       domain.Actor
-		read, mutate, retire, audit bool
+		name                       string
+		actor                      domain.Actor
+		read, write, retire, audit bool
+		usersManage, tokensManage  bool
 	}{
-		{"system", domain.Actor{Type: "system"}, true, true, true, true},
-		{"admin", domain.Actor{Type: "user", Role: domain.RoleAdmin}, true, true, true, true},
-		{"editor", domain.Actor{Type: "user", Role: domain.RoleEditor}, true, true, true, false},
-		{"viewer", domain.Actor{Type: "user", Role: domain.RoleViewer}, true, false, false, false},
-		{"token read", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead}}, true, false, false, false},
-		{"token write", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite}}, true, true, false, false},
-		{"token full", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite, domain.ScopeRetire, domain.ScopeAudit}}, true, true, true, true},
+		{"system", domain.Actor{Type: "system"}, true, true, true, true, true, true},
+		{"admin", domain.Actor{Type: "user", Role: domain.RoleAdmin}, true, true, true, true, true, true},
+		{"editor", domain.Actor{Type: "user", Role: domain.RoleEditor}, true, true, true, false, false, false},
+		{"viewer", domain.Actor{Type: "user", Role: domain.RoleViewer}, true, false, false, false, false, false},
+		{"user unknown role", domain.Actor{Type: "user", Role: "superuser"}, false, false, false, false, false, false},
+		{"token read", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead}}, true, false, false, false, false, false},
+		{"token write only", domain.Actor{Type: "token", Scopes: []string{domain.ScopeWrite}}, false, true, false, false, false, false},
+		{"token read+write", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite}}, true, true, false, false, false, false},
+		{"token full", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite, domain.ScopeRetire, domain.ScopeAudit}}, true, true, true, true, false, false},
+		{"token unknown scope", domain.Actor{Type: "token", Scopes: []string{"admin"}}, false, false, false, false, false, false},
+		{"empty actor", domain.Actor{}, false, false, false, false, false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.actor.HasScope(domain.ScopeRead); got != tc.read {
-				t.Errorf("HasScope(read) = %v, want %v", got, tc.read)
+			checks := []struct {
+				perm domain.Permission
+				want bool
+			}{
+				{domain.PermGraphRead, tc.read},
+				{domain.PermGraphWrite, tc.write},
+				{domain.PermGraphRetire, tc.retire},
+				{domain.PermAuditRead, tc.audit},
+				{domain.PermUsersManage, tc.usersManage},
+				{domain.PermTokensManage, tc.tokensManage},
 			}
-			if got := tc.actor.CanMutate(); got != tc.mutate {
-				t.Errorf("CanMutate() = %v, want %v", got, tc.mutate)
-			}
-			if got := tc.actor.CanRetire(); got != tc.retire {
-				t.Errorf("CanRetire() = %v, want %v", got, tc.retire)
-			}
-			if got := tc.actor.CanAudit(); got != tc.audit {
-				t.Errorf("CanAudit() = %v, want %v", got, tc.audit)
+			for _, c := range checks {
+				if got := tc.actor.Can(c.perm); got != c.want {
+					t.Errorf("Can(%s) = %v, want %v", c.perm, got, c.want)
+				}
 			}
 		})
+	}
+}
+
+func TestActorPermissions(t *testing.T) {
+	perms := domain.Actor{Type: "user", Role: domain.RoleAdmin}.Permissions()
+	if len(perms) != 6 {
+		t.Fatalf("admin permissions = %v, want 6 entries", perms)
+	}
+	// Unknown scopes contribute nothing; duplicates collapse.
+	perms = domain.Actor{Type: "token", Scopes: []string{
+		domain.ScopeRead, domain.ScopeRead, "bogus"}}.Permissions()
+	if len(perms) != 1 || perms[0] != domain.PermGraphRead {
+		t.Fatalf("token permissions = %v, want [graph:read]", perms)
 	}
 }
 

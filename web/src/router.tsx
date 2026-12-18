@@ -129,6 +129,7 @@ export function buildRouter(queryClient: QueryClient) {
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/login",
+    validateSearch: (search) => v.parse(v.object({ error: v.optional(v.string()) }), search),
     component: lazyRouteComponent(() => import("@/pages/login"), "LoginPage"),
   });
 

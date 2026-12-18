@@ -19,6 +19,7 @@ import (
 
 	"github.com/tirai/ronce/internal/httpapi"
 	roncemcp "github.com/tirai/ronce/internal/mcp"
+	"github.com/tirai/ronce/internal/oauth"
 	"github.com/tirai/ronce/internal/service"
 	"github.com/tirai/ronce/internal/store/sqlite"
 	"github.com/tirai/ronce/migrations"
@@ -27,8 +28,33 @@ import (
 var version = "0.1.0-dev"
 
 func main() {
+	loadDotEnv(".env")
 	if err := root().Execute(); err != nil {
 		os.Exit(1)
+	}
+}
+
+// loadDotEnv reads KEY=VALUE lines from a local .env file (dev
+// convenience — compose/deploy inject real env vars). Existing env vars
+// win; blank lines, # comments and `export ` prefixes are skipped.
+func loadDotEnv(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if key = strings.TrimSpace(key); !ok || key == "" {
+			continue
+		}
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		if _, set := os.LookupEnv(key); !set {
+			os.Setenv(key, val)
+		}
 	}
 }
 
@@ -48,15 +74,58 @@ func envOr(key, def string) string {
 	return def
 }
 
-// bootstrapSecret reads the one-time setup secret from env or a Docker
-// secret file (RONCE_BOOTSTRAP_SECRET_FILE).
-func bootstrapSecret() string {
-	if f := os.Getenv("RONCE_BOOTSTRAP_SECRET_FILE"); f != "" {
-		if b, err := os.ReadFile(f); err == nil {
+// secretFromEnv reads a secret from env or a Docker secret file
+// (<KEY>_FILE), e.g. RONCE_BOOTSTRAP_SECRET_FILE.
+func secretFromEnv(key string) string {
+	if f := os.Getenv(key + "_FILE"); f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			slog.Warn("cannot read secret file; falling back to env", "path", f, "key", key, "err", err)
+		} else {
 			return stringTrim(b)
 		}
 	}
-	return os.Getenv("RONCE_BOOTSTRAP_SECRET")
+	return os.Getenv(key)
+}
+
+func bootstrapSecret() string {
+	return secretFromEnv("RONCE_BOOTSTRAP_SECRET")
+}
+
+// csvList splits a comma-separated env value into trimmed entries.
+func csvList(s string) []string {
+	out := []string{}
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// oauthProviders builds the configured OAuth login providers. Google is
+// enabled when RONCE_GOOGLE_CLIENT_ID is set; RONCE_PUBLIC_URL is then
+// required because Google's registered redirect URI must be exact.
+func oauthProviders() (map[string]service.OAuthProvider, error) {
+	providers := map[string]service.OAuthProvider{}
+	if cid := os.Getenv("RONCE_GOOGLE_CLIENT_ID"); cid != "" {
+		pub := strings.TrimRight(os.Getenv("RONCE_PUBLIC_URL"), "/")
+		if pub == "" {
+			return nil, fmt.Errorf("RONCE_PUBLIC_URL (e.g. https://ronce.example.com) is required when RONCE_GOOGLE_CLIENT_ID is set")
+		}
+		secret := secretFromEnv("RONCE_GOOGLE_CLIENT_SECRET")
+		if secret == "" {
+			return nil, fmt.Errorf("RONCE_GOOGLE_CLIENT_SECRET (or _FILE) is required when RONCE_GOOGLE_CLIENT_ID is set")
+		}
+		providers["google"] = service.OAuthProvider{
+			Provider: oauth.NewGoogle(cid, secret,
+				pub+"/api/v1/auth/oauth/google/callback"),
+			AllowedDomains: csvList(os.Getenv("RONCE_GOOGLE_DOMAINS")),
+		}
+		slog.Info("oauth provider enabled", "id", "google",
+			"domains", providers["google"].AllowedDomains)
+	}
+	return providers, nil
 }
 
 func stringTrim(b []byte) string {
@@ -83,10 +152,15 @@ func serveCmd() *cobra.Command {
 			defer db.Close()
 
 			secureCookies := envOr("RONCE_SECURE_COOKIES", "true") == "true"
+			providers, err := oauthProviders()
+			if err != nil {
+				return err
+			}
 			svc := service.New(db, service.Config{
 				BootstrapSecret: bootstrapSecret(),
 				SecureCookies:   secureCookies,
 				SeedDemo:        envOr("RONCE_SEED_DEMO", "true") == "true",
+				OAuthProviders:  providers,
 			})
 
 			mux := http.NewServeMux()

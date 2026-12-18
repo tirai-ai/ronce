@@ -16,13 +16,17 @@ func (s *Server) setupState(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"data": map[string]bool{"required": needs}})
+	writeJSON(w, 200, map[string]any{"data": map[string]bool{
+		"required":       needs,
+		"seed_available": s.svc.SeedDemoEnabled(),
+	}})
 }
 
 type setupRequest struct {
 	Secret   string `json:"secret"`
 	Username string `json:"username"`
 	Password string `json:"password"`
+	SeedDemo *bool  `json:"seed_demo"`
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +39,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
-	pair, err := s.svc.Setup(r.Context(), in.Secret, in.Username, in.Password, RequestID(r.Context()))
+	pair, err := s.svc.Setup(r.Context(), in.Secret, in.Username, in.Password, in.SeedDemo, RequestID(r.Context()))
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -84,12 +88,17 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	actor := Actor(r.Context())
 	sess := Session(r.Context())
 	resp := map[string]any{
-		"actor": actor,
+		"actor":       actor,
+		"permissions": actor.Permissions(),
 	}
 	if sess != nil {
-		u, err := s.svc.DB().GetUser(r.Context(), actor.ID)
+		u, hash, err := s.svc.DB().GetUserWithHash(r.Context(), actor.ID)
 		if err == nil {
 			resp["user"] = u
+			resp["has_password"] = hash != ""
+		}
+		if provs, err := s.svc.DB().ListOAuthProviders(r.Context(), actor.ID); err == nil {
+			resp["oauth_providers"] = provs
 		}
 	}
 	writeJSON(w, 200, map[string]any{"data": resp})
@@ -123,6 +132,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 
 type createUserRequest struct {
 	Username string `json:"username"`
+	Email    string `json:"email"`
 	Password string `json:"password"`
 	Role     string `json:"role"`
 }
@@ -143,7 +153,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.svc.CreateUser(r.Context(), Actor(r.Context()),
-		in.Username, in.Password, in.Role, RequestID(r.Context()))
+		in.Username, in.Email, in.Password, in.Role, RequestID(r.Context()))
 	if err != nil {
 		writeErr(w, r, err)
 		return

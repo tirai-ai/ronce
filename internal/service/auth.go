@@ -24,7 +24,7 @@ type SessionPair struct {
 }
 
 func validatePassword(pw string) error {
-	if err := validate.Var("password", pw, "min=12,max=256"); err != nil {
+	if err := validate.Var("password", pw, "min=10,max=256"); err != nil {
 		de := domain.AsErr(err)
 		de.Code = "weak_password"
 		return de
@@ -39,8 +39,11 @@ func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 }
 
 // Setup creates the initial admin, protected by the one-time bootstrap
-// secret. Disabled permanently once an admin exists.
-func (s *Service) Setup(ctx context.Context, bootstrapSecret, username, password, requestID string) (*SessionPair, error) {
+// secret. Disabled permanently once an admin exists. seedDemo is the
+// request's demo-import choice: nil means "no preference" (server
+// config decides), false opts out — it can never enable seeding the
+// operator disabled.
+func (s *Service) Setup(ctx context.Context, bootstrapSecret, username, password string, seedDemo *bool, requestID string) (*SessionPair, error) {
 	needs, err := s.NeedsSetup(ctx)
 	if err != nil {
 		return nil, err
@@ -88,7 +91,7 @@ func (s *Service) Setup(ctx context.Context, bootstrapSecret, username, password
 		return nil, err
 	}
 	// Seed the demo topology so the first sign-in isn't an empty graph.
-	if s.seedDemo {
+	if s.seedDemo && (seedDemo == nil || *seedDemo) {
 		s.SeedGraph(ctx, domain.Actor{Type: "user", ID: u.ID, Name: u.Username, Role: u.Role},
 			requestID)
 	}
@@ -185,17 +188,20 @@ func (s *Service) ChangePassword(ctx context.Context, actor domain.Actor, curren
 // ---- Admin: users ----
 
 func (s *Service) ListUsers(ctx context.Context, actor domain.Actor) ([]domain.User, error) {
-	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
+	if !actor.Can(domain.PermUsersManage) {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
 	}
 	return s.db.ListUsers(ctx)
 }
 
-func (s *Service) CreateUser(ctx context.Context, actor domain.Actor, username, password, role, requestID string) (*domain.User, error) {
-	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
+func (s *Service) CreateUser(ctx context.Context, actor domain.Actor, username, email, password, role, requestID string) (*domain.User, error) {
+	if !actor.Can(domain.PermUsersManage) {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
 	}
 	if err := validate.Var("username", username, "username"); err != nil {
+		return nil, err
+	}
+	if err := validate.Var("email", email, "omitempty,email"); err != nil {
 		return nil, err
 	}
 	if err := validate.Var("role", role, "oneof=admin editor viewer"); err != nil {
@@ -209,7 +215,7 @@ func (s *Service) CreateUser(ctx context.Context, actor domain.Actor, username, 
 		return nil, err
 	}
 	u := &domain.User{
-		ID: uuid.NewString(), Username: username, Role: role,
+		ID: uuid.NewString(), Username: username, Email: email, Role: role,
 		Active: true, MustReset: true,
 	}
 	err = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
@@ -228,6 +234,7 @@ func (s *Service) CreateUser(ctx context.Context, actor domain.Actor, username, 
 // UserInput is the PATCH payload for UpdateUser; nil fields are ignored.
 type UserInput struct {
 	Username *string `json:"username" validate:"omitempty,username"`
+	Email    *string `json:"email"    validate:"omitempty,email"`
 	Role     *string `json:"role"     validate:"omitempty,oneof=admin editor viewer"`
 	Active   *bool   `json:"active"`
 }
@@ -238,7 +245,7 @@ type UserInput struct {
 // demoted between the count and the update, and the mutation can never
 // commit without its audit event or session cleanup.
 func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string, in UserInput, requestID string) (*domain.User, error) {
-	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
+	if !actor.Can(domain.PermUsersManage) {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
 	}
 	if err := validate.Struct(in); err != nil {
@@ -254,6 +261,9 @@ func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string,
 		before := *u
 		if in.Username != nil {
 			u.Username = *in.Username
+		}
+		if in.Email != nil {
+			u.Email = *in.Email
 		}
 		if in.Role != nil {
 			u.Role = *in.Role
@@ -296,7 +306,7 @@ func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string,
 
 // ResetPassword sets a new password (admin-initiated) and forces reset.
 func (s *Service) ResetPassword(ctx context.Context, actor domain.Actor, userID, newPW, requestID string) error {
-	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
+	if !actor.Can(domain.PermUsersManage) {
 		return domain.NewErr(403, "forbidden", "admin session required")
 	}
 	if err := validatePassword(newPW); err != nil {
@@ -329,14 +339,14 @@ type CreatedToken struct {
 }
 
 func (s *Service) ListAPITokens(ctx context.Context, actor domain.Actor) ([]domain.APIToken, error) {
-	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
+	if !actor.Can(domain.PermTokensManage) {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
 	}
 	return s.db.ListAPITokens(ctx)
 }
 
 func (s *Service) CreateAPIToken(ctx context.Context, actor domain.Actor, name string, scopes []string, expiresAt *time.Time, requestID string) (*CreatedToken, error) {
-	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
+	if !actor.Can(domain.PermTokensManage) {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
 	}
 	if err := validate.Var("name", name, "required,max=128"); err != nil {
@@ -368,7 +378,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, actor domain.Actor, name s
 }
 
 func (s *Service) RevokeAPIToken(ctx context.Context, actor domain.Actor, id, requestID string) error {
-	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
+	if !actor.Can(domain.PermTokensManage) {
 		return domain.NewErr(403, "forbidden", "admin session required")
 	}
 	return s.db.InWriteTx(ctx, func(tx *sql.Tx) error {

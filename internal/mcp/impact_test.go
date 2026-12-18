@@ -36,7 +36,7 @@ func TestMCPAvailability(t *testing.T) {
 	}
 	defer db.Close()
 	svc := service.New(db, service.Config{BootstrapSecret: "test-secret"})
-	setup, err := svc.Setup(ctx, "test-secret", "admin", "test-password-123", "setup")
+	setup, err := svc.Setup(ctx, "test-secret", "admin", "test-password-123", nil, "setup")
 	if err != nil {
 		t.Fatal(err)
 	}

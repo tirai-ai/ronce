@@ -30,16 +30,21 @@ type Service struct {
 	seedDemo        bool
 	idleTTL         time.Duration
 	absoluteTTL     time.Duration
+	oauthProviders  map[string]OAuthProvider
 }
 
 // Config for the service.
 type Config struct {
 	BootstrapSecret string
 	SecureCookies   bool
-	// SeedDemo imports the bundled demo topology during first-run setup.
+	// SeedDemo offers the bundled demo topology during first-run setup;
+	// the setup request may still opt out. false removes the option.
 	SeedDemo    bool
 	IdleTTL     time.Duration
 	AbsoluteTTL time.Duration
+	// OAuthProviders lists configured OAuth login providers keyed by
+	// provider ID ("google"). Empty disables OAuth login entirely.
+	OAuthProviders map[string]OAuthProvider
 }
 
 func New(db *sqlite.DB, cfg Config) *Service {
@@ -49,6 +54,9 @@ func New(db *sqlite.DB, cfg Config) *Service {
 	if cfg.AbsoluteTTL <= 0 {
 		cfg.AbsoluteTTL = 7 * 24 * time.Hour
 	}
+	if cfg.OAuthProviders == nil {
+		cfg.OAuthProviders = map[string]OAuthProvider{}
+	}
 	return &Service{
 		db:              db,
 		bootstrapSecret: cfg.BootstrapSecret,
@@ -56,11 +64,13 @@ func New(db *sqlite.DB, cfg Config) *Service {
 		seedDemo:        cfg.SeedDemo,
 		idleTTL:         cfg.IdleTTL,
 		absoluteTTL:     cfg.AbsoluteTTL,
+		oauthProviders:  cfg.OAuthProviders,
 	}
 }
 
-func (s *Service) DB() *sqlite.DB      { return s.db }
-func (s *Service) SecureCookies() bool { return s.secureCookies }
+func (s *Service) DB() *sqlite.DB        { return s.db }
+func (s *Service) SecureCookies() bool   { return s.secureCookies }
+func (s *Service) SeedDemoEnabled() bool { return s.seedDemo }
 
 // ---- Request/response types ----
 
@@ -186,7 +196,7 @@ func audit(ctx context.Context, tx *sql.Tx, actor domain.Actor, requestID, actio
 
 // CreateResource validates and inserts a resource; honors idempotency keys.
 func (s *Service) CreateResource(ctx context.Context, actor domain.Actor, requestID string, in ResourceInput, idemKey string) (int, []byte, error) {
-	if !actor.CanMutate() {
+	if !actor.Can(domain.PermGraphWrite) {
 		return 0, nil, domain.NewErr(403, "forbidden", "write scope or editor role required")
 	}
 	if in.Kind == nil || in.Name == nil {
@@ -295,7 +305,7 @@ func (s *Service) CreateResource(ctx context.Context, actor domain.Actor, reques
 
 // UpdateResource applies a patch guarded by If-Match version.
 func (s *Service) UpdateResource(ctx context.Context, actor domain.Actor, requestID, id string, in ResourceInput, expectedVersion int) (*domain.Resource, error) {
-	if !actor.CanMutate() {
+	if !actor.Can(domain.PermGraphWrite) {
 		return nil, domain.NewErr(403, "forbidden", "write scope or editor role required")
 	}
 	if expectedVersion <= 0 {
@@ -382,7 +392,7 @@ func (s *Service) UpdateResource(ctx context.Context, actor domain.Actor, reques
 
 // RetireResource soft-deletes a resource and incident edges atomically.
 func (s *Service) RetireResource(ctx context.Context, actor domain.Actor, requestID, id string, expectedVersion int) error {
-	if !actor.CanRetire() {
+	if !actor.Can(domain.PermGraphRetire) {
 		return domain.NewErr(403, "forbidden", "retire scope or editor role required")
 	}
 	if expectedVersion <= 0 {
@@ -431,8 +441,8 @@ func (s *Service) ListResources(ctx context.Context, actor domain.Actor, f sqlit
 }
 
 func (s *Service) requireRead(actor domain.Actor) error {
-	if actor.Type == "token" && !actor.HasScope(domain.ScopeRead) {
-		return domain.NewErr(403, "forbidden", "read scope required")
+	if !actor.Can(domain.PermGraphRead) {
+		return domain.NewErr(403, "forbidden", "graph read permission required")
 	}
 	return nil
 }
@@ -450,7 +460,7 @@ func validRelationshipProperties(raw json.RawMessage) error {
 }
 
 func (s *Service) CreateRelationship(ctx context.Context, actor domain.Actor, requestID string, in RelationshipInput) (*domain.Relationship, error) {
-	if !actor.CanMutate() {
+	if !actor.Can(domain.PermGraphWrite) {
 		return nil, domain.NewErr(403, "forbidden", "write scope or editor role required")
 	}
 	if in.SourceID == nil || in.TargetID == nil || in.Kind == nil {
@@ -533,7 +543,7 @@ func (s *Service) CreateRelationship(ctx context.Context, actor domain.Actor, re
 }
 
 func (s *Service) UpdateRelationship(ctx context.Context, actor domain.Actor, requestID, id string, in RelationshipInput, expectedVersion int) (*domain.Relationship, error) {
-	if !actor.CanMutate() {
+	if !actor.Can(domain.PermGraphWrite) {
 		return nil, domain.NewErr(403, "forbidden", "write scope or editor role required")
 	}
 	if expectedVersion <= 0 {
@@ -574,7 +584,7 @@ func (s *Service) UpdateRelationship(ctx context.Context, actor domain.Actor, re
 }
 
 func (s *Service) DeleteRelationship(ctx context.Context, actor domain.Actor, requestID, id string, expectedVersion int) error {
-	if !actor.CanRetire() {
+	if !actor.Can(domain.PermGraphRetire) {
 		return domain.NewErr(403, "forbidden", "retire scope or editor role required")
 	}
 	if expectedVersion <= 0 {

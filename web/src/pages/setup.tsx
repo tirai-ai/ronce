@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
@@ -14,18 +15,24 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 export function SetupPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { data: required, isLoading } = useSetupRequired();
+  const { data: setupState, isLoading } = useSetupRequired();
   const [secret, setSecret] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [seedDemo, setSeedDemo] = useState(true);
 
   useEffect(() => {
-    if (required === false) navigate({ to: "/login" });
-  }, [required, navigate]);
+    if (setupState?.required === false) navigate({ to: "/login" });
+  }, [setupState, navigate]);
 
   const setup = useMutation({
     mutationFn: () =>
-      api.post<{ data: { user: User } }>("/auth/setup", { secret, username, password }),
+      api.post<{ data: { user: User } }>("/auth/setup", {
+        secret,
+        username,
+        password,
+        seed_demo: seedDemo,
+      }),
     onSuccess: () => {
       qc.clear();
       navigate({ to: "/" });
@@ -41,7 +48,7 @@ export function SetupPage() {
         <p className="text-center text-sm text-muted-foreground">Loading…</p>
       </CenteredShell>
     );
-  if (required === false)
+  if (setupState?.required === false)
     return (
       <CenteredShell mode="setup">
         <p className="text-center text-sm text-muted-foreground">Redirecting…</p>
@@ -88,17 +95,29 @@ export function SetupPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password (min 12 chars)</Label>
+              <Label htmlFor="password">Password (min 10 chars)</Label>
               <Input
                 id="password"
                 type="password"
                 autoComplete="new-password"
-                minLength={12}
+                minLength={10}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
             </div>
+            {setupState?.seed_available && (
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="seed"
+                  checked={seedDemo}
+                  onCheckedChange={(v) => setSeedDemo(v === true)}
+                />
+                <Label htmlFor="seed" className="text-sm font-normal">
+                  Import demo topology (sample infra→app graph)
+                </Label>
+              </div>
+            )}
             <Button type="submit" className="w-full" disabled={setup.isPending}>
               {setup.isPending ? "Creating…" : "Create admin"}
             </Button>

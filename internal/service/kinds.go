@@ -23,7 +23,7 @@ func (s *Service) ListRelationshipKinds(ctx context.Context, actor domain.Actor)
 
 // ListAuditEvents returns the audit log (admin session or audit scope).
 func (s *Service) ListAuditEvents(ctx context.Context, actor domain.Actor, f sqlite.AuditFilter) (*sqlite.Page[domain.AuditEvent], error) {
-	if !actor.CanAudit() {
+	if !actor.Can(domain.PermAuditRead) {
 		return nil, domain.NewErr(403, "forbidden", "audit scope or admin role required")
 	}
 	return s.db.ListAuditEvents(ctx, f)

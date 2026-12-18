@@ -37,6 +37,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/auth/setup", s.setupState)
 	s.mux.HandleFunc("POST /api/v1/auth/setup", s.setup)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	s.mux.HandleFunc("GET /api/v1/auth/providers", s.authProviders)
+	s.mux.HandleFunc("GET /api/v1/auth/oauth/{provider}", s.oauthBegin)
+	s.mux.HandleFunc("GET /api/v1/auth/oauth/{provider}/callback", s.oauthCallback)
 
 	// Everything below requires auth.
 	authed := func(pattern string, h http.HandlerFunc) {

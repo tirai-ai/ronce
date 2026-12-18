@@ -245,7 +245,7 @@ func TestKindChangePreservesEdgeRules(t *testing.T) {
 func TestLastAdminCannotBeDemoted(t *testing.T) {
 	svc := newTestSvc(t)
 	ctx := context.Background()
-	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", "r1")
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", nil, "r1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,12 +264,12 @@ func TestLastAdminCannotBeDemoted(t *testing.T) {
 func TestConcurrentLastAdminRace(t *testing.T) {
 	svc := newTestSvc(t)
 	ctx := context.Background()
-	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", "r1")
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", nil, "r1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	adminActor := domain.Actor{Type: "user", ID: pair.User.ID, Name: "admin", Role: domain.RoleAdmin}
-	u2, err := svc.CreateUser(ctx, adminActor, "admin2", "long-enough-password", domain.RoleAdmin, "r2")
+	u2, err := svc.CreateUser(ctx, adminActor, "admin2", "", "long-enough-password", domain.RoleAdmin, "r2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,12 +305,12 @@ func TestConcurrentLastAdminRace(t *testing.T) {
 func TestDeactivateRevokesSessionsAtomically(t *testing.T) {
 	svc := newTestSvc(t)
 	ctx := context.Background()
-	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", "r1")
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", nil, "r1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	adminActor := domain.Actor{Type: "user", ID: pair.User.ID, Name: "admin", Role: domain.RoleAdmin}
-	u2, err := svc.CreateUser(ctx, adminActor, "bob", "long-enough-password", domain.RoleEditor, "r2")
+	u2, err := svc.CreateUser(ctx, adminActor, "bob", "", "long-enough-password", domain.RoleEditor, "r2")
 	if err != nil {
 		t.Fatal(err)
 	}

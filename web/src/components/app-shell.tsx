@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
-import { useLogout, useMe } from "@/lib/auth";
+import { can, useLogout, useMe } from "@/lib/auth";
 import { NAV } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type { Dashboard } from "@/lib/types";
@@ -49,7 +49,7 @@ export function AppShell() {
   useEffect(() => {
     localStorage.setItem("ronce.sidebar", collapsed ? "collapsed" : "expanded");
   }, [collapsed]);
-  const nav = NAV.filter((n) => !n.adminOnly || me?.user?.role === "admin");
+  const nav = NAV.filter((n) => !n.adminOnly || can(me, "audit:read"));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -142,9 +142,7 @@ export function AppShell() {
         >
           <Link to="/" className="flex items-center gap-2">
             <LogoMark />
-            {!collapsed && (
-              <span className="text-[15px] font-semibold tracking-tight">ronce</span>
-            )}
+            {!collapsed && <span className="text-[15px] font-semibold tracking-tight">ronce</span>}
           </Link>
           {!collapsed && (
             <div className="flex items-center gap-1">
@@ -160,11 +158,7 @@ export function AppShell() {
                 aria-label="Collapse sidebar"
                 onClick={() => setCollapsed(true)}
               >
-                <HugeiconsIcon
-                  icon={PanelLeftOpenIcon}
-                  strokeWidth={2}
-                  className="size-4"
-                />
+                <HugeiconsIcon icon={PanelLeftOpenIcon} strokeWidth={2} className="size-4" />
               </Button>
             </div>
           )}
@@ -187,9 +181,7 @@ export function AppShell() {
             aria-label="Search"
             className={cn(
               "flex items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-ring/40",
-              collapsed
-                ? "size-9 justify-center"
-                : "w-full justify-between px-2.5 py-1.5 text-xs",
+              collapsed ? "size-9 justify-center" : "w-full justify-between px-2.5 py-1.5 text-xs",
             )}
           >
             <span className="flex items-center gap-2">
@@ -236,9 +228,7 @@ export function AppShell() {
                   {n.label}
                 </span>
                 {n.to === "/inventory" && (dash?.total ?? 0) > 0 && (
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    {dash?.total}
-                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground">{dash?.total}</span>
                 )}
               </Link>
             );
@@ -256,9 +246,7 @@ export function AppShell() {
               <button
                 className={cn(
                   "flex items-center rounded-md text-left transition hover:bg-accent/60",
-                  collapsed
-                    ? "justify-center p-1"
-                    : "min-w-0 flex-1 gap-2.5 px-2 py-1.5",
+                  collapsed ? "justify-center p-1" : "min-w-0 flex-1 gap-2.5 px-2 py-1.5",
                 )}
               >
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-semibold text-indigo-500 ring-1 ring-indigo-500/25">

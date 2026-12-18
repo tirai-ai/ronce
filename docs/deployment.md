@@ -15,7 +15,10 @@ GoReleaser) and never mounts the database.
 ```sh
 mkdir -p secrets
 openssl rand -hex 32 > secrets/bootstrap_secret.txt
-chmod 600 secrets/bootstrap_secret.txt
+# Non-swarm compose bind-mounts the file as-is: it must be readable by
+# the api container's ronce user (UID 10001). For tighter permissions,
+# `sudo chown 10001:10001` and keep mode 600.
+chmod 644 secrets/bootstrap_secret.txt
 
 docker compose up -d
 docker compose ps          # api healthy, web healthy
@@ -44,8 +47,29 @@ docker compose exec api ronced backup --output /data/backups/backup.db
 | `RONCE_SECURE_COOKIES` | `true` | `Secure` cookie flag; set `false` only for local HTTP dev |
 | `RONCE_BOOTSTRAP_SECRET` | — | first-run secret (prefer `_FILE` below) |
 | `RONCE_BOOTSTRAP_SECRET_FILE` | — | path to file containing the secret (Docker secrets) |
-| `RONCE_SEED_DEMO` | `true` | import the demo topology (infra→L7) during first-run setup; set `false` for an empty graph |
+| `RONCE_SEED_DEMO` | `true` | offer the demo-topology import at first-run setup (setup page checkbox); `false` removes the option entirely |
 | `RONCE_ALLOWED_ORIGINS` | — | comma-separated `Origin` values permitted on `/mcp` |
+| `RONCE_PUBLIC_URL` | — | external base URL (`https://ronce.example.com`); required when OAuth is enabled |
+| `RONCE_GOOGLE_CLIENT_ID` | — | Google OAuth client ID — enables "Continue with Google" when set |
+| `RONCE_GOOGLE_CLIENT_SECRET` / `_FILE` | — | Google OAuth client secret (required with the client ID) |
+| `RONCE_GOOGLE_DOMAINS` | — | comma-separated email domains allowed to sign in; empty = any verified Google account |
+
+### Google OAuth sign-in
+
+Set `RONCE_GOOGLE_CLIENT_ID` + `RONCE_GOOGLE_CLIENT_SECRET` (or `_FILE`)
+and `RONCE_PUBLIC_URL` to enable Google login on the login page.
+Register this redirect URI in the Google Cloud console:
+
+```
+<RONCE_PUBLIC_URL>/api/v1/auth/oauth/google/callback
+```
+
+First-time Google users are provisioned as **viewer** automatically —
+promote them under Settings → Users. Returning users are matched by
+their Google subject, or linked to an existing account by verified
+email. `RONCE_GOOGLE_DOMAINS=corp.example,subsidiary.example`
+restricts sign-in to those email domains (the Google `hd` claim is
+also enforced). Disabled accounts are rejected.
 
 ### Publish policy
 

@@ -31,7 +31,7 @@ func testServer(t *testing.T) *httptest.Server {
 	}
 	t.Cleanup(func() { db.Close() })
 	svc := service.New(db, service.Config{BootstrapSecret: "test-secret", SecureCookies: false})
-	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-password-123", "setup")
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-password-123", nil, "setup")
 	if err != nil {
 		t.Fatal(err)
 	}

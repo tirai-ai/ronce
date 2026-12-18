@@ -197,7 +197,7 @@ func withIfMatch(h map[string]string, v string) map[string]string {
 func TestBearerTokenAuth(t *testing.T) {
 	srv, svc := newTestServer(t)
 	ctx := context.Background()
-	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-password-123", "setup")
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-password-123", nil, "setup")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestBearerTokenAuth(t *testing.T) {
 func TestValidationErrorEnvelope(t *testing.T) {
 	srv, svc := newTestServer(t)
 	ctx := context.Background()
-	pair, _ := svc.Setup(ctx, "test-secret", "admin", "long-password-123", "setup")
+	pair, _ := svc.Setup(ctx, "test-secret", "admin", "long-password-123", nil, "setup")
 	admin := domain.Actor{Type: "user", ID: pair.User.ID, Name: pair.User.Username, Role: domain.RoleAdmin}
 	tok, _ := svc.CreateAPIToken(ctx, admin, "agent",
 		[]string{domain.ScopeRead, domain.ScopeWrite}, nil, "r")
@@ -255,7 +255,7 @@ func TestValidationErrorEnvelope(t *testing.T) {
 func TestBadJSONEnvelopes(t *testing.T) {
 	srv, svc := newTestServer(t)
 	ctx := context.Background()
-	pair, _ := svc.Setup(ctx, "test-secret", "admin", "long-password-123", "setup")
+	pair, _ := svc.Setup(ctx, "test-secret", "admin", "long-password-123", nil, "setup")
 	admin := domain.Actor{Type: "user", ID: pair.User.ID, Name: pair.User.Username, Role: domain.RoleAdmin}
 	tok, _ := svc.CreateAPIToken(ctx, admin, "agent",
 		[]string{domain.ScopeRead, domain.ScopeWrite}, nil, "r")

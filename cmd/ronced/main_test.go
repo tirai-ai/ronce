@@ -29,6 +29,13 @@ func TestBootstrapSecretFromFile(t *testing.T) {
 		t.Fatalf("file secret = %q", got)
 	}
 
+	// A file that cannot be read (e.g. wrong ownership on a bind-mounted
+	// secret) falls back to the env var rather than failing silently.
+	t.Setenv("RONCE_BOOTSTRAP_SECRET_FILE", filepath.Join(t.TempDir(), "missing"))
+	if got := bootstrapSecret(); got != "env-value" {
+		t.Fatalf("unreadable-file fallback = %q", got)
+	}
+
 	t.Setenv("RONCE_BOOTSTRAP_SECRET_FILE", "")
 	if got := bootstrapSecret(); got != "env-value" {
 		t.Fatalf("env fallback = %q", got)

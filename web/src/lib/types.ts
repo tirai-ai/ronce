@@ -91,6 +91,7 @@ export type EdgeRules = Record<string, Record<string, string[]>>;
 export interface User {
   id: string;
   username: string;
+  email?: string;
   role: "admin" | "editor" | "viewer";
   active: boolean;
   must_reset_password: boolean;
@@ -106,9 +107,25 @@ export interface Actor {
   scopes: string[];
 }
 
+export type Permission =
+  | "graph:read"
+  | "graph:write"
+  | "graph:retire"
+  | "audit:read"
+  | "users:manage"
+  | "tokens:manage";
+
 export interface Me {
   actor: Actor;
+  permissions: Permission[];
   user?: User;
+  has_password?: boolean;
+  oauth_providers?: string[];
+}
+
+export interface AuthProvider {
+  id: string;
+  name: string;
 }
 
 export interface APIToken {

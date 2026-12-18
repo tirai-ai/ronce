@@ -14,6 +14,12 @@ Scopes (least privilege — default to `read` only):
 | `retire` | retire resources, delete relationships |
 | `audit` | read the audit log |
 
+Scopes resolve to a static permission matrix (`read`→`graph:read`,
+`write`→+`graph:write`, `retire`→+`graph:retire`, `audit`→+`audit:read`)
+enforced server-side via `actor.Can(perm)`; `users:manage` and
+`tokens:manage` exist only for admin browser sessions. `GET /auth/me`
+returns the caller's resolved `permissions`.
+
 ## REST
 
 ```sh

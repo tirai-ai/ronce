@@ -52,6 +52,36 @@ const (
 	ScopeAudit  = "audit"
 )
 
+// Permission is a fine-grained capability checked by Actor.Can.
+// Services require permissions, never roles or scopes directly, so the
+// policy lives in exactly one place: rolePermissions/scopePermissions.
+type Permission string
+
+const (
+	PermGraphRead    Permission = "graph:read"
+	PermGraphWrite   Permission = "graph:write"
+	PermGraphRetire  Permission = "graph:retire"
+	PermAuditRead    Permission = "audit:read"
+	PermUsersManage  Permission = "users:manage"
+	PermTokensManage Permission = "tokens:manage"
+)
+
+// rolePermissions is the static role → permission matrix.
+var rolePermissions = map[string][]Permission{
+	RoleAdmin:  {PermGraphRead, PermGraphWrite, PermGraphRetire, PermAuditRead, PermUsersManage, PermTokensManage},
+	RoleEditor: {PermGraphRead, PermGraphWrite, PermGraphRetire},
+	RoleViewer: {PermGraphRead},
+}
+
+// scopePermissions is the token scope → permission matrix. Scopes map
+// 1:1 to permissions: write does not imply read.
+var scopePermissions = map[string][]Permission{
+	ScopeRead:   {PermGraphRead},
+	ScopeWrite:  {PermGraphWrite},
+	ScopeRetire: {PermGraphRetire},
+	ScopeAudit:  {PermAuditRead},
+}
+
 // Actor identifies who performed an action: a browser user, an API
 // token, or the system itself.
 type Actor struct {
@@ -62,45 +92,42 @@ type Actor struct {
 	Scopes []string `json:"scopes,omitempty"` // token scopes; empty for users
 }
 
-// HasScope reports whether a token actor holds a scope. User actors are
-// authorized by role elsewhere; system always passes.
-func (a Actor) HasScope(s string) bool {
+// Permissions returns the actor's effective permission set: the role
+// matrix for users, the union of scope permissions for tokens.
+func (a Actor) Permissions() []Permission {
+	seen := map[Permission]bool{}
+	var out []Permission
+	add := func(perms []Permission) {
+		for _, p := range perms {
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	switch a.Type {
+	case "user":
+		add(rolePermissions[a.Role])
+	case "token":
+		for _, s := range a.Scopes {
+			add(scopePermissions[s])
+		}
+	}
+	return out
+}
+
+// Can reports whether the actor holds a permission. System actors are
+// always authorized.
+func (a Actor) Can(p Permission) bool {
 	if a.Type == "system" {
 		return true
 	}
-	if a.Type == "user" {
-		return true // users are authorized by role, not scopes
-	}
-	for _, sc := range a.Scopes {
-		if sc == s {
+	for _, held := range a.Permissions() {
+		if held == p {
 			return true
 		}
 	}
 	return false
-}
-
-// CanMutate reports whether the actor may create/update graph data.
-func (a Actor) CanMutate() bool {
-	if a.Type == "user" {
-		return a.Role == RoleAdmin || a.Role == RoleEditor
-	}
-	return a.HasScope(ScopeWrite)
-}
-
-// CanRetire reports whether the actor may retire resources or remove edges.
-func (a Actor) CanRetire() bool {
-	if a.Type == "user" {
-		return a.Role == RoleAdmin || a.Role == RoleEditor
-	}
-	return a.HasScope(ScopeRetire)
-}
-
-// CanAudit reports whether the actor may read the audit log.
-func (a Actor) CanAudit() bool {
-	if a.Type == "user" {
-		return a.Role == RoleAdmin
-	}
-	return a.HasScope(ScopeAudit)
 }
 
 type Resource struct {
@@ -165,6 +192,7 @@ func ValidOSILayer(s string) bool {
 type User struct {
 	ID        string    `json:"id"`
 	Username  string    `json:"username"`
+	Email     string    `json:"email,omitempty"`
 	Role      string    `json:"role"`
 	Active    bool      `json:"active"`
 	MustReset bool      `json:"must_reset_password"`

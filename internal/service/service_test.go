@@ -325,15 +325,15 @@ func TestUserAndTokenValidation(t *testing.T) {
 	svc := newTestSvc(t)
 	ctx := context.Background()
 
-	if _, err := svc.CreateUser(ctx, admin, "bad name!", "long-enough-password",
+	if _, err := svc.CreateUser(ctx, admin, "bad name!", "", "long-enough-password",
 		domain.RoleViewer, "r"); err == nil {
 		t.Fatal("invalid username accepted")
 	}
-	if _, err := svc.CreateUser(ctx, admin, "okname", "long-enough-password",
+	if _, err := svc.CreateUser(ctx, admin, "okname", "", "long-enough-password",
 		"superadmin", "r"); err == nil {
 		t.Fatal("invalid role accepted")
 	}
-	if _, err := svc.CreateUser(ctx, admin, "okname", "short",
+	if _, err := svc.CreateUser(ctx, admin, "okname", "", "short",
 		domain.RoleViewer, "r"); err == nil {
 		t.Fatal("weak password accepted")
 	}
@@ -342,7 +342,7 @@ func TestUserAndTokenValidation(t *testing.T) {
 		t.Fatal("unknown scope accepted")
 	}
 
-	u, err := svc.CreateUser(ctx, admin, "editor1", "long-enough-password",
+	u, err := svc.CreateUser(ctx, admin, "editor1", "", "long-enough-password",
 		domain.RoleEditor, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -616,7 +616,7 @@ func TestSetupLoginSession(t *testing.T) {
 	if err != nil || !needs {
 		t.Fatalf("fresh db should need setup: %v", err)
 	}
-	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", "r1")
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", nil, "r1")
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -627,7 +627,7 @@ func TestSetupLoginSession(t *testing.T) {
 		t.Fatal("missing session or csrf token")
 	}
 	// Setup is one-shot.
-	if _, err := svc.Setup(ctx, "test-secret", "second", "another-password", "r2"); err == nil {
+	if _, err := svc.Setup(ctx, "test-secret", "second", "another-password", nil, "r2"); err == nil {
 		t.Fatal("setup ran twice")
 	}
 	// Bad secret is rejected even first time around (already done above).
@@ -652,7 +652,7 @@ func TestSetupSeedsDemoGraph(t *testing.T) {
 	svc := service.New(db, service.Config{BootstrapSecret: "test-secret", SeedDemo: true})
 	ctx := context.Background()
 
-	if _, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", "r1"); err != nil {
+	if _, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", nil, "r1"); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	page, err := svc.ListResources(ctx, admin, sqlite.ResourceFilter{Limit: 100})
@@ -684,6 +684,48 @@ func TestSetupSeedsDemoGraph(t *testing.T) {
 	edges, err := svc.ListRelationships(ctx, admin, sqlite.RelationshipFilter{Limit: 100})
 	if err != nil || len(edges.Data) == 0 {
 		t.Fatalf("seed should create relationships: %v", err)
+	}
+}
+
+// The setup request's seed_demo=false opts out even when the server
+// offers seeding; the request can never opt IN when the operator
+// disabled it.
+func TestSetupSeedOptOut(t *testing.T) {
+	newSvc := func(seedDemo bool) *service.Service {
+		sqlite.SetMigrations(migrations.FS)
+		db, err := sqlite.Open(context.Background(),
+			filepath.Join(t.TempDir(), "test.db"))
+		if err != nil {
+			t.Fatalf("open db: %v", err)
+		}
+		t.Cleanup(func() { db.Close() })
+		return service.New(db, service.Config{BootstrapSecret: "test-secret", SeedDemo: seedDemo})
+	}
+	count := func(svc *service.Service) int {
+		page, err := svc.ListResources(context.Background(), admin, sqlite.ResourceFilter{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Data)
+	}
+	ctx := context.Background()
+
+	no := false
+	svc := newSvc(true)
+	if _, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", &no, "r1"); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if count(svc) != 0 {
+		t.Fatal("seed_demo=false still seeded the graph")
+	}
+
+	yes := true
+	svc = newSvc(false)
+	if _, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", &yes, "r1"); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if count(svc) != 0 {
+		t.Fatal("request enabled seeding the operator disabled")
 	}
 }
 

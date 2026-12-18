@@ -209,13 +209,14 @@ The `ronce` CLI is an independent remote client, distributed as an optional CLI 
 
 ## 10. Security and deployment
 
-Single organization per deployment. Use local username/password authentication only. No OAuth, OIDC, SSO, external identity provider, public registration or email delivery in MVP. Keep authorization simple: admin, editor and viewer; only admins manage users and tokens.
+Single organization per deployment. Local username/password authentication plus optional OAuth providers (Google) configured via environment; no public registration or email delivery in MVP. Authorization uses a static permission matrix: roles (admin, editor, viewer) and token scopes resolve to a fixed permission set enforced at one point (`actor.Can(perm)`); only the users/tokens management permissions administer credentials.
 
 ### Browser authentication
 - First-run Web UI setup creates the initial admin using a one-time bootstrap secret supplied through a Docker secret or protected environment configuration. Setup is disabled permanently once an admin exists; no default password.
 - Store passwords with Argon2id and unique salts. Rate-limit login attempts, return generic login errors, and allow password changes and admin-initiated resets in the Web UI. Prevent removal or disabling of the last active admin.
 - Use cryptographically random opaque session IDs, store only their hashes server-side, and set HttpOnly, Secure (production HTTPS), SameSite=Lax cookies. Rotate sessions at login, expire idle/absolute sessions, invalidate on logout and password reset, and protect browser mutations against CSRF. Local HTTP development may explicitly disable Secure cookies.
-- Web UI is the only human administration interface. User and token management endpoints require an admin browser session; service tokens cannot manage credentials.
+- Web UI is the only human administration interface. User and token management endpoints require the `users:manage`/`tokens:manage` permissions (admin browser session); service tokens cannot manage credentials.
+- OAuth sign-in (optional) links or provisions accounts by verified provider identity: first-time logins become viewers, domain allowlists may restrict accepted emails, and disabled accounts are rejected. The flow uses a state cookie plus PKCE; OAuth-only accounts carry no password.
 
 ### Static API tokens
 - Admins create named tokens in Settings > API Tokens. Generate at least 256 bits of randomness; display the secret once, store only a cryptographic hash and a non-secret identifying prefix. Show name, scopes, created time, last-used time, optional expiry and revoked status.

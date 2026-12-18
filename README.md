@@ -54,6 +54,21 @@ pnpm dev          # api on :8080 (air), web on :5173 with /api + /mcp proxy
 
 Dev defaults are baked into `dev:api` (insecure cookies on localhost,
 `data/dev.db`). The web dev server waits for `/healthz` before starting.
+`ronced` also reads a root `.env` file at startup (gitignored; real env
+vars take precedence) — handy for OAuth credentials in dev:
+
+```sh
+# .env — enables "Continue with Google" on the login page
+RONCE_GOOGLE_CLIENT_ID=….
+RONCE_GOOGLE_CLIENT_SECRET=….
+RONCE_PUBLIC_URL=http://localhost:5173   # callback rides the vite /api proxy
+# RONCE_GOOGLE_DOMAINS=corp.example      # optional email-domain allowlist
+```
+
+Register `<RONCE_PUBLIC_URL>/api/v1/auth/oauth/google/callback` as an
+authorized redirect URI in the Google Cloud console. First-time Google
+logins auto-provision a `viewer` account; link-by-verified-email and
+disabled-account rejection apply.
 
 On first run, open http://localhost:5173/setup and enter the bootstrap
 secret `dev-bootstrap-secret` to create the initial admin — the random
@@ -66,13 +81,19 @@ used in dev. To use a custom secret in dev, export
 
 First-run setup also imports a bundled demo topology (provider → site →
 VPC → subnets → hosts → LB/firewall → app/db) so the graph isn't empty;
-IDs are prefixed `seed-` and source `import`. Disable with
-`RONCE_SEED_DEMO=false`.
+IDs are prefixed `seed-` and source `import`. Opt out on the setup
+page, or disable the option entirely with `RONCE_SEED_DEMO=false`.
 
 ```sh
 pnpm build        # go build ./... + vite build
 pnpm test         # go test ./...
+pnpm --filter @ronce/web test   # vitest
 ```
+
+CI (`.github/workflows/ci.yml`) gates every PR and release: gofmt +
+golangci-lint + `go vet` + `go test -race`, and web oxlint + oxfmt +
+typecheck + vitest + build. `docker.yml` and `release.yml` call it
+before building images or cutting a release.
 
 ## CLI
 
@@ -104,6 +125,11 @@ See `docs/deployment.md`.
 
 - Passwords: Argon2id; sessions: opaque tokens, hashed at rest,
   HttpOnly + Secure + SameSite=Lax cookies, CSRF-checked mutations.
+- Optional OAuth sign-in (Google) with state cookie + PKCE, verified-email
+  linking, domain allowlist and viewer auto-provisioning.
+- Authorization is a static permission matrix (`internal/domain`):
+  roles and token scopes resolve to a fixed permission set enforced via
+  `actor.Can(perm)` at the service layer.
 - API tokens: shown once, hashed at rest with a non-secret prefix,
   scoped (`read`/`write`/`retire`/`audit`), revocable instantly.
 - Login is rate-limited; setup is one-shot and protected by the
@@ -116,7 +142,7 @@ See `docs/deployment.md`.
 
 ```
 cmd/ronced · cmd/ronce    server · CLI
-internal/{domain,service,store/sqlite,graph,auth,httpapi,mcp,cli}
+internal/{domain,service,store/sqlite,graph,auth,oauth,httpapi,mcp,cli}
 migrations/                embedded SQL migrations
 web/                       React SPA
 api/openapi.yaml           REST contract

@@ -47,18 +47,22 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError } from "@/lib/api";
-import { useMe } from "@/lib/auth";
+import { can, useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import type { APIToken, CreatedToken, GraphDocument, ImportReport, User } from "@/lib/types";
 
 export function SettingsPage() {
   const { data: me } = useMe();
-  const isAdmin = me?.user?.role === "admin";
+  const canUsers = can(me, "users:manage");
+  const canTokens = can(me, "tokens:manage");
+  const canAudit = can(me, "audit:read");
+  const canWrite = can(me, "graph:write");
+  const adminTab: Record<string, boolean> = { users: canUsers, tokens: canTokens, audit: canAudit };
   const navigate = useNavigate();
   const search = useSearch({ from: "/app/settings" });
-  // users/tokens tabs only exist for admins — fall back to account otherwise.
+  // permission-gated tabs only exist for holders — fall back to account.
   const tab =
-    search.tab && (isAdmin || !["users", "tokens"].includes(search.tab)) ? search.tab : "account";
+    search.tab && (!(search.tab in adminTab) || adminTab[search.tab]) ? search.tab : "account";
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-6 py-7">
@@ -83,12 +87,12 @@ export function SettingsPage() {
           <TabsTrigger value="account" className={tabTrigger}>
             Account
           </TabsTrigger>
-          {isAdmin && (
+          {canUsers && (
             <TabsTrigger value="users" className={tabTrigger}>
               Users
             </TabsTrigger>
           )}
-          {isAdmin && (
+          {canTokens && (
             <TabsTrigger value="tokens" className={tabTrigger}>
               API tokens
             </TabsTrigger>
@@ -96,7 +100,7 @@ export function SettingsPage() {
           <TabsTrigger value="data" className={tabTrigger}>
             Import / export
           </TabsTrigger>
-          {isAdmin && (
+          {canAudit && (
             <TabsTrigger value="audit" className={tabTrigger}>
               Audit log
             </TabsTrigger>
@@ -105,20 +109,20 @@ export function SettingsPage() {
         <TabsContent value="account" className="pt-4">
           <AccountTab />
         </TabsContent>
-        {isAdmin && (
+        {canUsers && (
           <TabsContent value="users" className="pt-4">
             <UsersTab />
           </TabsContent>
         )}
-        {isAdmin && (
+        {canTokens && (
           <TabsContent value="tokens" className="pt-4">
             <TokensTab />
           </TabsContent>
         )}
         <TabsContent value="data" className="pt-4">
-          <DataTab canWrite={isAdmin || me?.user?.role === "editor"} />
+          <DataTab canWrite={canWrite} />
         </TabsContent>
-        {isAdmin && (
+        {canAudit && (
           <TabsContent value="audit" className="pt-4">
             <AuditTab />
           </TabsContent>
@@ -134,6 +138,7 @@ const tabTrigger = cn(
 );
 
 function AccountTab() {
+  const { data: me } = useMe();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [form, setForm] = useState({ current: "", next: "", confirm: "" });
@@ -150,62 +155,82 @@ function AccountTab() {
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "update failed"),
   });
+  const oauthOnly = me?.has_password === false;
   return (
     <Card className="max-w-md">
       <CardHeader>
-        <CardTitle className="text-base">Change password</CardTitle>
+        <CardTitle className="text-base">
+          {oauthOnly ? "Sign-in method" : "Change password"}
+        </CardTitle>
         <CardDescription>
-          Minimum 12 characters. Your session ends on change — sign back in.
+          {oauthOnly
+            ? `This account signs in via ${(me?.oauth_providers ?? []).join(", ") || "OAuth"} and has no local password.`
+            : "Minimum 12 characters. Your session ends on change — sign back in."}
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (form.next !== form.confirm) {
-              toast.error("passwords do not match");
-              return;
-            }
-            change.mutate();
-          }}
-        >
-          <div className="space-y-1.5">
-            <Label>Current password</Label>
-            <Input
-              type="password"
-              autoComplete="current-password"
-              value={form.current}
-              onChange={(e) => setForm({ ...form, current: e.target.value })}
-              required
-            />
+      {oauthOnly ? (
+        <CardContent>
+          <div className="flex gap-2">
+            {(me?.oauth_providers ?? []).map((p) => (
+              <Badge key={p} variant="secondary">
+                {p}
+              </Badge>
+            ))}
           </div>
-          <div className="space-y-1.5">
-            <Label>New password</Label>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              value={form.next}
-              onChange={(e) => setForm({ ...form, next: e.target.value })}
-              required
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Confirm new password</Label>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              value={form.confirm}
-              onChange={(e) => setForm({ ...form, confirm: e.target.value })}
-              required
-            />
-          </div>
-          <Button type="submit" disabled={change.isPending}>
-            Update password
-          </Button>
-        </form>
-      </CardContent>
+          <p className="mt-3 text-xs text-muted-foreground">
+            To also enable password sign-in, ask an admin to set one via Users → Reset.
+          </p>
+        </CardContent>
+      ) : (
+        <CardContent>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (form.next !== form.confirm) {
+                toast.error("passwords do not match");
+                return;
+              }
+              change.mutate();
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label>Current password</Label>
+              <Input
+                type="password"
+                autoComplete="current-password"
+                value={form.current}
+                onChange={(e) => setForm({ ...form, current: e.target.value })}
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>New password</Label>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                minLength={10}
+                value={form.next}
+                onChange={(e) => setForm({ ...form, next: e.target.value })}
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Confirm new password</Label>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                value={form.confirm}
+                onChange={(e) => setForm({ ...form, confirm: e.target.value })}
+                required
+              />
+            </div>
+            <Button type="submit" disabled={change.isPending}>
+              Update password
+            </Button>
+          </form>
+        </CardContent>
+      )}
     </Card>
   );
 }
@@ -217,16 +242,21 @@ function UsersTab() {
     queryFn: async () => (await api.get<{ data: User[] }>("/users")).data,
   });
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ username: "", password: "", role: "editor" });
+  const [form, setForm] = useState({ username: "", email: "", password: "", role: "editor" });
 
   const create = useMutation({
     mutationFn: () =>
-      api.post("/users", { username: form.username, password: form.password, role: form.role }),
+      api.post("/users", {
+        username: form.username,
+        email: form.email || undefined,
+        password: form.password,
+        role: form.role,
+      }),
     onSuccess: () => {
       toast.success("user created");
       qc.invalidateQueries({ queryKey: ["users"] });
       setOpen(false);
-      setForm({ username: "", password: "", role: "editor" });
+      setForm({ username: "", email: "", password: "", role: "editor" });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "create failed"),
   });
@@ -274,10 +304,19 @@ function UsersTab() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Password (min 12)</Label>
+                <Label>Email (optional)</Label>
+                <Input
+                  type="email"
+                  placeholder="for OAuth sign-in linking"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Password (min 10)</Label>
                 <Input
                   type="password"
-                  minLength={12}
+                  minLength={10}
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                 />
@@ -314,6 +353,7 @@ function UsersTab() {
           <TableHeader>
             <TableRow>
               <TableHead>Username</TableHead>
+              <TableHead>Email</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Created</TableHead>
@@ -324,6 +364,7 @@ function UsersTab() {
             {(users ?? []).map((u) => (
               <TableRow key={u.id}>
                 <TableCell className="font-medium">{u.username}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{u.email || "—"}</TableCell>
                 <TableCell>
                   <Badge variant="secondary">{u.role}</Badge>
                 </TableCell>
@@ -383,10 +424,10 @@ function ResetPasswordButton({
           <DialogDescription>Sets must_reset_password on their account.</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
-          <Label>New password (min 12)</Label>
+          <Label>New password (min 10)</Label>
           <Input
             type="password"
-            minLength={12}
+            minLength={10}
             value={pw}
             onChange={(e) => setPw(e.target.value)}
           />

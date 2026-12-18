@@ -21,8 +21,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Lint + tests must pass before any image build — on tags this is the
+  # release gate; on PRs it runs once here (ci.yml does not self-trigger).
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   image:
     name: ${{ matrix.image.name }}
+    needs: ci
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

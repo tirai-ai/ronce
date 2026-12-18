@@ -1,11 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
-import type { User } from "./types";
+import type { AuthProvider, Me, Permission, User } from "./types";
 
-export interface Me {
-  user?: User;
-  actor: { type: string; id: string; name: string; role: string };
-}
+export type { Me };
 
 export function useMe() {
   return useQuery({
@@ -23,11 +20,26 @@ export function useMe() {
   });
 }
 
+// can checks the caller's effective permissions from /auth/me — the
+// same RBAC matrix the server enforces, mirrored for UI gating.
+export function can(me: Me | null | undefined, perm: Permission): boolean {
+  return !!me?.permissions?.includes(perm);
+}
+
+export function useAuthProviders() {
+  return useQuery({
+    queryKey: ["auth-providers"],
+    queryFn: async () => (await api.get<{ data: AuthProvider[] }>("/auth/providers")).data,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 export function useSetupRequired() {
   return useQuery({
     queryKey: ["setup-required"],
     queryFn: async () =>
-      (await api.get<{ data: { required: boolean } }>("/auth/setup")).data.required,
+      (await api.get<{ data: { required: boolean; seed_available: boolean } }>("/auth/setup")).data,
     staleTime: 30_000,
     retry: false,
   });
