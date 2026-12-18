@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +23,51 @@ func TestLoginLimiter(t *testing.T) {
 	// Buckets are per-IP.
 	if !l.allow("5.6.7.8") {
 		t.Fatal("different IP should get its own budget")
+	}
+}
+
+// INVARIANT: per-IP budgets are never reset under map pressure. When
+// the map is saturated with live buckets, untracked IPs are denied
+// rather than wiping all state — a reset would grant every attacker a
+// fresh budget exactly when limiting matters.
+func TestLoginLimiterSaturationFailsClosed(t *testing.T) {
+	l := newLoginLimiter(2, time.Hour)
+	for i := 0; i < 4096; i++ {
+		ip := fmt.Sprintf("10.%d.%d.%d", i/65536, i/256%256, i%256)
+		if !l.allow(ip) {
+			t.Fatalf("first attempt for %s rejected", ip)
+		}
+	}
+	// Saturated: a brand-new IP is denied instead of resetting everyone.
+	if l.allow("192.0.2.1") {
+		t.Fatal("untracked IP allowed under saturation")
+	}
+	// A tracked IP keeps its remaining budget — no global reset.
+	if !l.allow("10.0.0.0") {
+		t.Fatal("tracked IP lost its budget under saturation")
+	}
+	if l.allow("10.0.0.0") {
+		t.Fatal("tracked IP exceeded its rate after saturation")
+	}
+}
+
+// INVARIANT: behind the shipped reverse proxy the limiter sees the real
+// client IP — the last X-Forwarded-For element nginx appends — not the
+// proxy's address (which would collapse every client into one bucket).
+func TestClientIPForwardedFor(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.RemoteAddr = "10.9.9.9:1234"
+	// Earlier XFF elements are client-controlled; the last one is the
+	// address the proxy actually connected to.
+	req.Header.Set("X-Forwarded-For", "203.0.113.1, 198.51.100.2")
+	if got := clientIP(req); got != "198.51.100.2" {
+		t.Fatalf("want rightmost XFF element, got %q", got)
+	}
+
+	req = httptest.NewRequest("GET", "/", nil)
+	req.RemoteAddr = "10.9.9.9:1234"
+	if got := clientIP(req); got != "10.9.9.9" {
+		t.Fatalf("no XFF should fall back to RemoteAddr host, got %q", got)
 	}
 }
 

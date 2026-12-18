@@ -19,25 +19,21 @@ import { api, qs } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { AnalysisResult, NodeWithDepth, Page, Resource } from "@/lib/types";
 
-const IMPACT_STYLE: Record<string, { badge: string; border: string; help: string }> = {
+const IMPACT_STYLE: Record<string, { badge: string; help: string }> = {
   unavailable: {
     badge: "bg-red-500/15 text-red-400",
-    border: "border-red-500/50",
     help: "Cannot serve in this scenario. No healthy path or redundant member remains to take over.",
   },
   degraded: {
     badge: "bg-amber-500/15 text-amber-400",
-    border: "border-amber-500/50",
     help: "Still available, but fewer redundant members remain, so capacity or resilience is reduced.",
   },
   failover_required: {
     badge: "bg-blue-500/15 text-blue-400",
-    border: "border-blue-500/50",
     help: "The primary is down and its standby must be promoted. Service continues only if promotion succeeds.",
   },
   unknown: {
     badge: "bg-zinc-500/15 text-zinc-400",
-    border: "border-zinc-500/50",
     help: "Impact cannot be determined from the documented relationships, for example a missing or invalid availability policy.",
   },
 };
@@ -313,10 +309,7 @@ function ImpactTreeItem({
   return (
     <>
       <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4",
-          node.impact ? IMPACT_STYLE[node.impact]?.border : "border-border",
-        )}
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4"
         style={{ marginLeft: `${Math.min(Math.max(node.depth - 1, 0), 5) * 24}px` }}
       >
         <div className="flex min-w-0 items-center gap-3">

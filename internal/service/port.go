@@ -334,9 +334,13 @@ func (s *Service) ImportGraph(ctx context.Context, actor domain.Actor, requestID
 				Kind: e.Kind, Properties: e.Properties, Source: domain.SourceImport,
 			}
 			if err := sqlite.CreateRelationship(ctx, tx, rel); err != nil {
-				if sqlite.IsUniqueViolation(err) && skipConflicts {
-					rep.Skipped++
-					continue
+				if sqlite.IsUniqueViolation(err) {
+					if skipConflicts {
+						rep.Skipped++
+						continue
+					}
+					return domain.Errf(409, "conflict",
+						"relationship %s already exists between its endpoints", e.ID)
 				}
 				return err
 			}

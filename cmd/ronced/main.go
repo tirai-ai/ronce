@@ -63,7 +63,7 @@ func root() *cobra.Command {
 		Use:   "ronced",
 		Short: "Ronce server daemon",
 	}
-	cmd.AddCommand(serveCmd(), backupCmd(), versionCmd())
+	cmd.AddCommand(serveCmd(), backupCmd(), migrateCmd(), versionCmd())
 	return cmd
 }
 
@@ -204,6 +204,35 @@ func serveCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", envOr("RONCE_ADDR", ":8080"), "listen address")
+	cmd.Flags().StringVar(&dbPath, "db", envOr("RONCE_DB", "data/ronce.db"), "SQLite database path")
+	return cmd
+}
+
+// migrateCmd applies pending schema migrations without serving traffic.
+// Upgrades can run it explicitly (new image against the old data volume)
+// before swapping the live container; serve applies the same migrations
+// on startup anyway.
+func migrateCmd() *cobra.Command {
+	var dbPath string
+	cmd := &cobra.Command{
+		Use:   "migrate",
+		Short: "Apply pending schema migrations and exit",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sqlite.SetMigrations(migrations.FS)
+			ctx := context.Background()
+			db, err := sqlite.Open(ctx, dbPath)
+			if err != nil {
+				return fmt.Errorf("open database: %w", err)
+			}
+			defer db.Close()
+			v, err := db.MigrationVersion(ctx)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "schema version %d\n", v)
+			return nil
+		},
+	}
 	cmd.Flags().StringVar(&dbPath, "db", envOr("RONCE_DB", "data/ronce.db"), "SQLite database path")
 	return cmd
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/tirai/ronce/internal/auth"
@@ -75,6 +76,32 @@ func TestMigrationAndIntegrity(t *testing.T) {
 	if err != nil || len(kinds) == 0 {
 		t.Fatalf("expected seeded resource kinds, got %v %v", kinds, err)
 	}
+}
+
+func TestMigrationFileValidation(t *testing.T) {
+	// A second file reusing an already-applied version must not be
+	// silently skipped; neither may a non-<version>_<name>.sql name.
+	cases := map[string]fstest.MapFS{
+		"duplicate version": {
+			"0001_a.sql": {Data: []byte("CREATE TABLE t (id TEXT);")},
+			"0001_b.sql": {Data: []byte("CREATE TABLE u (id TEXT);")},
+		},
+		"missing version": {
+			"schema.sql": {Data: []byte("CREATE TABLE t (id TEXT);")},
+		},
+		"zero version": {
+			"0000_x.sql": {Data: []byte("CREATE TABLE t (id TEXT);")},
+		},
+	}
+	for name, mfs := range cases {
+		sqlite.SetMigrations(mfs)
+		db, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+		if err == nil {
+			db.Close()
+			t.Fatalf("%s: expected error, got none", name)
+		}
+	}
+	sqlite.SetMigrations(migrations.FS)
 }
 
 func TestListResourceFilters(t *testing.T) {

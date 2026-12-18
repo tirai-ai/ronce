@@ -6,9 +6,9 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -23,7 +23,7 @@ var MigrationsFS fs.FS
 
 // SetMigrations wires the embedded migration files; called by the binary
 // entrypoint so this package stays testable without a fixed path.
-func SetMigrations(fsys embed.FS) { MigrationsFS = fsys }
+func SetMigrations(fsys fs.FS) { MigrationsFS = fsys }
 
 // timeFormat matches strftime('%Y-%m-%dT%H:%M:%fZ','now') so lexical
 // ordering of stored strings equals chronological ordering.
@@ -145,22 +145,54 @@ func (db *DB) IntegrityCheck(ctx context.Context) error {
 	return rows.Err()
 }
 
-// migrate applies pending SQL migrations in filename order.
+// migrationFile is one versioned *.sql file from MigrationsFS.
+type migrationFile struct {
+	version int
+	name    string
+}
+
+// migrationFiles returns migration files sorted by schema version.
+// Filenames must be <version>_<name>.sql with a positive version;
+// malformed names and duplicate versions are rejected up front so a
+// misnamed file can never be applied at the wrong position or silently
+// skipped.
+func migrationFiles() ([]migrationFile, error) {
+	entries, err := fs.ReadDir(MigrationsFS, ".")
+	if err != nil {
+		return nil, fmt.Errorf("read migrations: %w", err)
+	}
+	var files []migrationFile
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		prefix, _, ok := strings.Cut(name, "_")
+		ver, err := strconv.Atoi(prefix)
+		if !ok || err != nil || ver <= 0 {
+			return nil, fmt.Errorf("invalid migration filename %q: expected <version>_<name>.sql", name)
+		}
+		files = append(files, migrationFile{version: ver, name: name})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].version < files[j].version })
+	for i := 1; i < len(files); i++ {
+		if files[i].version == files[i-1].version {
+			return nil, fmt.Errorf("duplicate migration version %d: %s and %s",
+				files[i].version, files[i-1].name, files[i].name)
+		}
+	}
+	return files, nil
+}
+
+// migrate applies pending SQL migrations in version order.
 func (db *DB) migrate(ctx context.Context) error {
 	if MigrationsFS == nil {
 		return fmt.Errorf("migrations FS not configured")
 	}
-	entries, err := fs.ReadDir(MigrationsFS, ".")
+	files, err := migrationFiles()
 	if err != nil {
-		return fmt.Errorf("read migrations: %w", err)
+		return err
 	}
-	names := []string{}
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
 
 	conn, err := db.Write.Conn(ctx)
 	if err != nil {
@@ -168,19 +200,41 @@ func (db *DB) migrate(ctx context.Context) error {
 	}
 	defer conn.Close()
 
-	for _, name := range names {
-		ver, _ := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
-		var applied int
-		err := conn.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM schema_migrations WHERE version = ?", ver).Scan(&applied)
+	// schema_migrations does not exist on a fresh database; check the
+	// catalog instead of swallowing the error, so real failures surface.
+	applied := map[int]bool{}
+	var hasTable int
+	if err := conn.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").Scan(&hasTable); err != nil {
+		return err
+	}
+	if hasTable > 0 {
+		rows, err := conn.QueryContext(ctx, "SELECT version FROM schema_migrations")
 		if err != nil {
-			// schema_migrations may not exist yet on a fresh DB.
-			applied = 0
+			return err
 		}
-		if applied > 0 {
+		for rows.Next() {
+			var v int
+			if err := rows.Scan(&v); err != nil {
+				rows.Close()
+				return err
+			}
+			applied[v] = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+
+	for _, f := range files {
+		if applied[f.version] {
 			continue
 		}
-		body, err := fs.ReadFile(MigrationsFS, name)
+		body, err := fs.ReadFile(MigrationsFS, f.name)
 		if err != nil {
 			return err
 		}
@@ -190,16 +244,17 @@ func (db *DB) migrate(ctx context.Context) error {
 		}
 		if _, err := tx.ExecContext(ctx, string(body)); err != nil {
 			tx.Rollback()
-			return fmt.Errorf("migration %s: %w", name, err)
+			return fmt.Errorf("migration %s: %w", f.name, err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO schema_migrations (version) VALUES (?)", ver); err != nil {
+			"INSERT INTO schema_migrations (version) VALUES (?)", f.version); err != nil {
 			tx.Rollback()
-			return fmt.Errorf("record migration %s: %w", name, err)
+			return fmt.Errorf("record migration %s: %w", f.name, err)
 		}
 		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration %s: %w", name, err)
+			return fmt.Errorf("commit migration %s: %w", f.name, err)
 		}
+		slog.Info("applied migration", "file", f.name, "version", f.version)
 	}
 	return nil
 }

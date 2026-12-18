@@ -95,6 +95,14 @@ pnpm test         # go test ./...
 pnpm --filter @ronce/web test   # vitest
 ```
 
+Schema changes ship as forward-only SQL migrations in `migrations/`
+named `<version>_<name>.sql` — next unique positive integer, no gaps
+reused (the runner rejects malformed names and duplicate versions).
+Each file runs in one transaction, applied in version order on
+`sqlite.Open` — so `ronced serve` and `ronced migrate` both migrate.
+SQLite cannot alter `CHECK` constraints; changing one needs a
+table-rebuild migration.
+
 CI (`.github/workflows/ci.yml`) gates every PR and release: gofmt +
 golangci-lint + `go vet` + `go test -race`, and web oxlint + oxfmt +
 typecheck + vitest + build. `docker.yml` and `release.yml` call it
@@ -124,6 +132,11 @@ docker compose exec api ronced backup --output /data/backups/ronce-$(date +%F).d
 
 Copy the file off-host. To restore, stop the stack, replace
 `ronce.db` in the data volume with the backup, and start again.
+
+Upgrades: back up, pull matching `api`/`web` tags, `docker compose
+up -d` — migrations apply before the server accepts traffic
+(`/readyz` reports the schema version; `docker compose run --rm
+--no-deps api migrate` applies them as a separate step).
 See `docs/deployment.md`.
 
 ## Security notes

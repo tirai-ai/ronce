@@ -219,6 +219,9 @@ type Edge struct {
 }
 
 // LoadEdges returns all active edges, optionally restricted to kinds.
+// Ordered by (created_at, id) so graph traversals feeding on this —
+// BFS visit order, truncation selection — are deterministic for a
+// given database state.
 func (db *DB) LoadEdges(ctx context.Context, kinds ...string) ([]Edge, error) {
 	q := `SELECT source_id, target_id, kind, properties FROM relationships WHERE deleted_at IS NULL`
 	var args []any
@@ -229,6 +232,7 @@ func (db *DB) LoadEdges(ctx context.Context, kinds ...string) ([]Edge, error) {
 			args = append(args, k)
 		}
 	}
+	q += " ORDER BY created_at, id"
 	rows, err := db.Read.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err

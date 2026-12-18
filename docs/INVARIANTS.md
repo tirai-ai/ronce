@@ -50,7 +50,16 @@ live in `internal/service/invariants_test.go` and
 ## Auth
 
 - At least one active admin exists at all times. The last-admin guard
-  counts inside the write tx (`ActiveAdminCountTx`).
+  counts inside the write tx (`ActiveAdminCountTx`) and only engages
+  when an update actually removes an *active* admin — editing an
+  already-inactive admin cannot reduce the count.
+- Login/setup attempts are limited per client IP: a tracked IP can
+  never exceed `rate` attempts per window, and the limiter fails
+  closed (denies untracked IPs) when the bucket map is saturated —
+  per-IP budgets are never reset under pressure. The client IP is the
+  rightmost `X-Forwarded-For` element behind the shipped nginx proxy
+  (it appends the real peer last); untrusted elements earlier in the
+  header are ignored.
 - Bootstrap is single-use: the no-admin check and the admin insert
   share one transaction.
 - Deactivation and password change revoke the user's sessions in the
@@ -70,6 +79,9 @@ live in `internal/service/invariants_test.go` and
 - `updated_at` on a returned entity equals the value written to the
   row (one timestamp per update).
 - List cursors are `(created_at, id)` — stable and total-ordered.
+- Analysis responses are deterministic for a given database state:
+  `LoadEdges` is ordered by `(created_at, id)` and `Neighbors` emits
+  nodes in edge order — no map-iteration ordering leaks into output.
 - `:memory:` databases use a shared-cache DSN so the read and write
   pools see the same store.
 
@@ -85,3 +97,11 @@ live in `internal/service/invariants_test.go` and
   paginated lists may see interleaved commits between pages.
 - `BlastRadius` fails the request if a visited node is retired
   mid-analysis; `resolveVisits`-style traversals skip instead.
+- Deactivating a user revokes their sessions but not the API tokens
+  they created (`created_by` is provenance, not ownership) — a
+  departed user's tokens keep working until individually revoked.
+- `users`, `sessions` and `api_tokens` have no optimistic
+  concurrency; admin updates are last-write-wins (serialized on the
+  write pool, so never torn, but not `If-Match`-guarded).
+- `sessions.ip` / `sessions.user_agent` are always written as empty
+  strings — the columns exist but are not yet populated.

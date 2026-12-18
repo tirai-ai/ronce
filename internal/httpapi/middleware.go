@@ -181,20 +181,25 @@ func (l *loginLimiter) allow(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	// Bound the map: evict stale buckets once it grows large so the
-	// limiter can't accumulate one entry per source IP forever.
-	if len(l.buckets) >= 4096 {
-		for k, b := range l.buckets {
-			if now.After(b.reset) {
-				delete(l.buckets, k)
+	b, ok := l.buckets[ip]
+	if ok && now.After(b.reset) {
+		delete(l.buckets, ip)
+		ok = false
+	}
+	if !ok {
+		// Bound the map: evict stale buckets, then fail closed for
+		// untracked IPs. Clearing all buckets under pressure would hand
+		// every attacker a fresh budget exactly when limiting matters.
+		if len(l.buckets) >= 4096 {
+			for k, b := range l.buckets {
+				if now.After(b.reset) {
+					delete(l.buckets, k)
+				}
+			}
+			if len(l.buckets) >= 4096 {
+				return false
 			}
 		}
-		if len(l.buckets) >= 4096 {
-			l.buckets = map[string]*bucket{}
-		}
-	}
-	b, ok := l.buckets[ip]
-	if !ok || now.After(b.reset) {
 		l.buckets[ip] = &bucket{tokens: l.rate - 1, reset: now.Add(l.per)}
 		return true
 	}
@@ -228,7 +233,21 @@ func WithOriginCheck(allowed []string, next http.Handler) http.Handler {
 	})
 }
 
+// clientIP returns the client address for rate limiting. Behind the
+// shipped reverse proxy, nginx appends the real client IP as the last
+// X-Forwarded-For element — earlier elements are client-controlled and
+// must not be trusted. Direct requests (no proxy) fall back to
+// RemoteAddr. This assumes the API is not publicly reachable except
+// through the proxy (compose only publishes the web service).
 func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		if i := strings.LastIndexByte(xff, ','); i >= 0 {
+			xff = xff[i+1:]
+		}
+		if ip := strings.TrimSpace(xff); ip != "" {
+			return ip
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

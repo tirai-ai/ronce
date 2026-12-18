@@ -272,10 +272,14 @@ func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string,
 			u.Active = *in.Active
 		}
 		// Prevent removal or disabling of the last active admin. The
-		// count is read inside this tx: two concurrent demotions
-		// serialize on the single write connection, so the second one
-		// observes the first's commit and is rejected.
-		demoting := before.Role == domain.RoleAdmin && (u.Role != domain.RoleAdmin || !u.Active)
+		// guard only applies when the update actually removes an active
+		// admin: editing an already-inactive admin cannot reduce the
+		// active count (they are not part of it). The count is read
+		// inside this tx: two concurrent demotions serialize on the
+		// single write connection, so the second one observes the
+		// first's commit and is rejected.
+		demoting := before.Role == domain.RoleAdmin && before.Active &&
+			(u.Role != domain.RoleAdmin || !u.Active)
 		if demoting {
 			n, err := sqlite.ActiveAdminCountTx(ctx, tx)
 			if err != nil {

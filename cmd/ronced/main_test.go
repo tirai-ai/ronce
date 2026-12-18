@@ -61,7 +61,7 @@ func TestStringTrim(t *testing.T) {
 
 func TestRootCommandTree(t *testing.T) {
 	root := root()
-	want := map[string]bool{"serve": false, "backup": false, "version": false}
+	want := map[string]bool{"serve": false, "backup": false, "migrate": false, "version": false}
 	for _, c := range root.Commands() {
 		if _, ok := want[c.Name()]; ok {
 			want[c.Name()] = true

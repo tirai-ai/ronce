@@ -471,9 +471,13 @@ func TestImportExportRoundTrip(t *testing.T) {
 		t.Fatalf("re-import: created=%d skipped=%d, want 0/3",
 			rep.ResourcesCreated, rep.Skipped)
 	}
-	// Re-import without skip → fails on conflict.
+	// Re-import without skip → fails with a 409 conflict (a raw UNIQUE
+	// constraint error would surface as 500 internal_error instead).
+	var de *domain.Err
 	if _, err := svc.ImportGraph(ctx, admin, "r", doc, false, ""); err == nil {
 		t.Fatal("conflicting import did not fail")
+	} else if !errors.As(err, &de) || de.Code != "conflict" {
+		t.Fatalf("want 409 conflict, got %v", err)
 	}
 }
 

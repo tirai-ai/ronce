@@ -78,7 +78,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if sess := Session(r.Context()); sess != nil {
-		_ = s.svc.Logout(r.Context(), sess)
+		// A failed revoke must surface: swallowing it would report
+		// success while the session stays valid server-side.
+		if err := s.svc.Logout(r.Context(), sess); err != nil {
+			writeErr(w, r, err)
+			return
+		}
 	}
 	s.clearSessionCookie(w)
 	writeJSON(w, 200, map[string]any{"data": map[string]string{"status": "ok"}})

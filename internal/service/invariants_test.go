@@ -300,6 +300,34 @@ func TestConcurrentLastAdminRace(t *testing.T) {
 	}
 }
 
+// INVARIANT: the last-admin guard counts *active* admins. Editing an
+// already-inactive admin can never reduce that count, so it must not
+// trip the guard even when only one active admin remains.
+func TestInactiveAdminEditDoesNotTripLastAdmin(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	pair, err := svc.Setup(ctx, "test-secret", "admin", "long-enough-password", nil, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminActor := domain.Actor{Type: "user", ID: pair.User.ID, Name: "admin", Role: domain.RoleAdmin}
+	u2, err := svc.CreateUser(ctx, adminActor, "admin2", "", "long-enough-password", domain.RoleAdmin, "r2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inactive := false
+	if _, err := svc.UpdateUser(ctx, adminActor, u2.ID,
+		service.UserInput{Active: &inactive}, "r3"); err != nil {
+		t.Fatal(err)
+	}
+	// One active admin remains; demoting the inactive one must succeed.
+	viewerRole := domain.RoleViewer
+	if _, err := svc.UpdateUser(ctx, adminActor, u2.ID,
+		service.UserInput{Role: &viewerRole}, "r4"); err != nil {
+		t.Fatalf("editing an inactive admin tripped last_admin: %v", err)
+	}
+}
+
 // INVARIANT: deactivating a user revokes their sessions atomically with
 // the update — a session resolved after the commit must be dead.
 func TestDeactivateRevokesSessionsAtomically(t *testing.T) {

@@ -73,17 +73,20 @@ func (s *Service) Neighbors(ctx context.Context, actor domain.Actor, id string, 
 		edges = edges[:limit]
 		truncated = true
 	}
-	nodeIDs := map[string]bool{}
+	// Node order follows edge order — iterating a map here would make
+	// responses nondeterministic for identical graph states.
+	seen := map[string]bool{}
+	nodeIDs := []string{}
 	for _, e := range edges {
-		if e.SourceID != id {
-			nodeIDs[e.SourceID] = true
-		}
-		if e.TargetID != id {
-			nodeIDs[e.TargetID] = true
+		for _, nid := range []string{e.SourceID, e.TargetID} {
+			if nid != id && !seen[nid] {
+				seen[nid] = true
+				nodeIDs = append(nodeIDs, nid)
+			}
 		}
 	}
 	nodes := []*domain.Resource{}
-	for nid := range nodeIDs {
+	for _, nid := range nodeIDs {
 		if r, err := s.db.GetResource(ctx, nid); err == nil {
 			nodes = append(nodes, r)
 		}

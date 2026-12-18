@@ -121,6 +121,9 @@ runs are covered by `go test ./internal/service` (`TestBackupRestore`).
 2. Pull matching `api`/`web` image tags (they release together).
 3. `docker compose up -d` — migrations run automatically before the
    server accepts traffic (`/readyz` reports the schema version).
+   To apply them as a separate step first, run
+   `docker compose run --rm --no-deps api migrate`; it prints the
+   resulting schema version and exits.
 4. Rollback of an incompatible schema change requires restoring the
    pre-upgrade backup with the matching old image tag.
 
