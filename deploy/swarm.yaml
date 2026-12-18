@@ -20,7 +20,7 @@ secrets:
 
 services:
   api:
-    image: ronce-api:latest
+    image: ghcr.io/tirai-ai/ronce-api:latest
     environment:
       RONCE_ADDR: ":8080"
       RONCE_DB: /data/ronce.db
@@ -62,7 +62,7 @@ services:
       start_period: 10s
 
   web:
-    image: ronce-web:latest
+    image: ghcr.io/tirai-ai/ronce-web:latest
     networks:
       - internal
     ports:

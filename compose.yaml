@@ -14,7 +14,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.api
-    image: ronce-api:latest
+    image: ghcr.io/tirai-ai/ronce-api:latest
     restart: unless-stopped
     environment:
       RONCE_ADDR: ":8080"
@@ -52,7 +52,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.web
-    image: ronce-web:latest
+    image: ghcr.io/tirai-ai/ronce-web:latest
     restart: unless-stopped
     depends_on:
       api:

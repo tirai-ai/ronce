@@ -102,10 +102,13 @@ runs are covered by `go test ./internal/service` (`TestBackupRestore`).
 
 ## Images
 
+- Built by `.github/workflows/docker.yml` and pushed to GHCR:
+  `ghcr.io/tirai-ai/ronce-api`, `-web` and `-cli`. `docker compose pull`
+  fetches them; `docker compose build` still works for local builds.
 - Multi-stage builds, digest-pinned bases, non-root (UID 10001 api /
   nginx uid web), read-only rootfs + tmpfs, `cap_drop: ALL`,
   `no-new-privileges`, resource limits, health checks.
 - Runtime images are Alpine — a shell and `wget` are present for
   operator inspection; no compilers or extra network tools.
-- Publish linux/amd64 + linux/arm64, matching `api`/`web` tags, with
-  checksums and SBOMs.
+- Published for linux/amd64 + linux/arm64 with matching `api`/`web`
+  tags, provenance and SBOM attestations.
