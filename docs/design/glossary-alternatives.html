@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glossary page — design alternatives</title>
+<style>
+  :root {
+    --bg: #0a0a0c; --card: #101014; --card2: #141419; --border: #232329;
+    --text: #e4e4e7; --muted: #7c7c86; --faint: #52525b;
+    --indigo: #818cf8; --cyan: #22d3ee; --emerald: #34d399; --amber: #fbbf24;
+    --rose: #fb7185; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .page { max-width: 1080px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 28px; }
+  .variant { margin-bottom: 72px; }
+  .vhead { display: flex; align-items: baseline; gap: 12px;
+    border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 16px; }
+  .vtag { font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
+    color: var(--indigo); text-transform: uppercase; }
+  .vname { font-size: 15px; font-weight: 600; }
+  .vwhy { font-size: 12px; color: var(--muted); margin-left: auto; text-align: right; max-width: 46ch; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 22px 24px; }
+  code { font-family: var(--mono); font-size: .92em; color: #c4b5fd; background: rgba(129,140,248,.08);
+    padding: 1px 5px; border-radius: 4px; }
+
+  /* ===== shared term styling ===== */
+  .term { font-family: var(--mono); color: #c4b5fd; }
+  .seealso { font-size: 11px; color: var(--faint); }
+  .seealso b { color: var(--indigo); font-weight: 500; }
+
+  /* ===== A — dictionary ===== */
+  .dict { columns: 2; column-gap: 28px; }
+  .dsec { break-inside: avoid; margin-bottom: 20px; }
+  .dsec h4 { font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--muted); margin: 0 0 8px;
+    border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+  .dt { margin-bottom: 10px; }
+  .dt .t { font-family: var(--mono); font-size: 12.5px; color: #c4b5fd; font-weight: 600; }
+  .dt .d { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+  .dt .d em { color: var(--text); font-style: normal; }
+
+  /* ===== B — concept groups ===== */
+  .groups { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .grp { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--card2); }
+  .grp h4 { margin: 0 0 3px; font-size: 13px; font-weight: 600; }
+  .grp .gd { font-size: 11px; color: var(--faint); margin-bottom: 10px; }
+  .grp .gterm { padding: 6px 0; font-size: 12.5px; }
+  .grp .gterm + .gterm { border-top: 1px dashed #1e1e24; }
+  .grp .gterm .gt { font-family: var(--mono); font-size: 11.5px; color: #c4b5fd; }
+  .grp .gterm .gx { color: var(--muted); margin-top: 1px; font-size: 12px; }
+
+  /* ===== C — layered explainer ===== */
+  .lay-band { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+  .lay-band .lbl { flex: 0 0 74px; font-family: var(--mono); font-size: 10px;
+    letter-spacing: .14em; text-transform: uppercase; padding-top: 5px; text-align: right; }
+  .lay-band .lbl.infra { color: var(--amber); } .lay-band .lbl.L3 { color: var(--emerald); }
+  .lay-band .lbl.L4 { color: var(--cyan); } .lay-band .lbl.L7 { color: var(--indigo); }
+  .lay-band .items { display: flex; flex-wrap: wrap; gap: 8px; }
+  .kv { border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; max-width: 220px; }
+  .kv .kn { font-family: var(--mono); font-size: 11px; }
+  .kv .kd { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .relrow { display: grid; grid-template-columns: 130px 150px 1fr; gap: 12px;
+    padding: 7px 0; font-size: 12px; align-items: baseline; }
+  .relrow + .relrow { border-top: 1px solid #191920; }
+  .relrow .rn { font-family: var(--mono); font-size: 11.5px; color: #c4b5fd; }
+  .relrow .dir { font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
+  .relrow .mn { color: var(--muted); }
+
+  /* ===== D — FAQ prose ===== */
+  .faq { max-width: 68ch; }
+  .faq details { border-bottom: 1px solid var(--border); padding: 10px 0; }
+  .faq summary { cursor: pointer; font-size: 13.5px; font-weight: 500; list-style: none;
+    display: flex; justify-content: space-between; align-items: baseline; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary .q-mark { font-family: var(--mono); font-size: 10px; color: var(--indigo);
+    letter-spacing: .1em; flex: 0 0 auto; margin-right: 10px; }
+  .faq summary span:first-of-type { flex: 1; }
+  .faq summary::after { content: "+"; color: var(--faint); font-family: var(--mono); }
+  .faq details[open] summary::after { content: "–"; }
+  .faq .a { padding: 8px 0 4px; font-size: 13px; color: var(--muted); max-width: 62ch; }
+  .faq .a em { color: var(--text); font-style: normal; }
+
+  .foot { color: var(--faint); font-size: 11px; font-family: var(--mono); margin-top: 40px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Glossary — design alternatives</h1>
+  <div class="sub">4 layout candidates for a future Glossary page · same term set, different explanation structures</div>
+
+  <!-- ============ A — dictionary ============ -->
+  <div class="variant">
+    <div class="vhead"><span class="vtag">A</span><span class="vname">Dictionary (A–Z by section)</span>
+      <span class="vwhy">Classic glossary: headword + one-line definition + “see also”. Sections by domain area; two columns, very dense.</span></div>
+    <div class="card">
+      <div class="dict">
+        <div class="dsec"><h4>Graph model</h4>
+          <div class="dt"><div class="t">resource</div><div class="d">A tracked infrastructure asset. Immutable <code>id</code>, plus <code>kind</code>, <code>name</code>, <code>environment</code>, <code>status</code>, <code>owner</code>, <code>tags</code>, <code>properties</code>. See <b>kind · status</b>.</div></div>
+          <div class="dt"><div class="t">kind</div><div class="d">The built-in type of a resource (server, database, …). Frozen set — no custom kinds. See <b>OSI layer</b>.</div></div>
+          <div class="dt"><div class="t">relationship</div><div class="d">A directed, typed edge between two resources. Unique per <em>(source, target, kind)</em>. See <b>edge rules</b>.</div></div>
+          <div class="dt"><div class="t">edge rules</div><div class="d">Static matrix constraining which source→target kind pairs each relationship kind may connect. <code>depends_on</code> is unconstrained; <code>contains</code> is also acyclic.</div></div>
+          <div class="dt"><div class="t">OSI layer</div><div class="d">Stratification tag on each kind: <code>infra · L3 · L4 · L7</code>. Drives the topology OSI view and inventory layer filter.</div></div>
+        </div>
+        <div class="dsec"><h4>Relationship kinds</h4>
+          <div class="dt"><div class="t">contains</div><div class="d">parent → child. Logical/physical containment; acyclic.</div></div>
+          <div class="dt"><div class="t">hosts</div><div class="d">host → workload. Runs-on relationship; propagates outage to workloads.</div></div>
+          <div class="dt"><div class="t">depends_on</div><div class="d">consumer → dependency. Hard requirement; cycles allowed.</div></div>
+          <div class="dt"><div class="t">connects_to</div><div class="d">initiator → peer. Documented connectivity — never propagates impact.</div></div>
+          <div class="dt"><div class="t">backs_up_to</div><div class="d">protected → backup target. Documentation only; missing edge ≠ missing backup.</div></div>
+          <div class="dt"><div class="t">replicates_to</div><div class="d">primary → replica. No impact propagation.</div></div>
+          <div class="dt"><div class="t">routes_to</div><div class="d">source → destination. Propagates; ungrouped routing → <em>unknown</em> impact.</div></div>
+        </div>
+        <div class="dsec"><h4>Lifecycle</h4>
+          <div class="dt"><div class="t">status</div><div class="d"><code>planned · active · retired · unknown</code>. Retired rows are soft-deleted from default reads.</div></div>
+          <div class="dt"><div class="t">verified_at</div><div class="d">Timestamp of last <em>explicit</em> verification — not a liveness signal.</div></div>
+          <div class="dt"><div class="t">version</div><div class="d">Optimistic-concurrency counter; send as <code>If-Match</code> on updates.</div></div>
+          <div class="dt"><div class="t">source</div><div class="d">Provenance: <code>manual · agent · import</code>, derived from the authenticated caller.</div></div>
+        </div>
+        <div class="dsec"><h4>Analysis</h4>
+          <div class="dt"><div class="t">doc gap</div><div class="d">Resource flagged for incomplete documentation: <em>missing_owner · unknown_status · missing_backup_documentation · stale_verification</em>.</div></div>
+          <div class="dt"><div class="t">blast radius</div><div class="d">Simulated failure via reverse <code>depends_on</code>, reverse <code>routes_to</code>, forward <code>hosts</code>. Potential impact — not a predicted outage.</div></div>
+          <div class="dt"><div class="t">unavailable · degraded · failover_required · unknown</div><div class="d">Simulated impact levels; operational resources are omitted.</div></div>
+          <div class="dt"><div class="t">availability group</div><div class="d"><code>{"group","min_available"}</code> edge property modelling redundancy; <em>primary/standby</em> for failover.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ B — concept groups ============ -->
+  <div class="variant">
+    <div class="vhead"><span class="vtag">B</span><span class="vname">Concept cards</span>
+      <span class="vwhy">Terms clustered by mental model — graph, lifecycle, analysis, provenance. Each card reads top-to-bottom; good for learning, not lookup.</span></div>
+    <div class="card">
+      <div class="groups">
+        <div class="grp"><h4>Graph model</h4><div class="gd">What the graph is made of</div>
+          <div class="gterm"><div class="gt">resource</div><div class="gx">A tracked asset — kind, name, environment, status, owner, tags, properties.</div></div>
+          <div class="gterm"><div class="gt">kind · OSI layer</div><div class="gx">Frozen built-in types tagged <code>infra·L3·L4·L7</code>; layer drives the stratified topology view.</div></div>
+          <div class="gterm"><div class="gt">relationship · edge rules</div><div class="gx">Directed typed edges; the rules matrix constrains source→target kind pairs per rel kind.</div></div>
+        </div>
+        <div class="grp"><h4>Lifecycle</h4><div class="gd">State, truthfulness, provenance</div>
+          <div class="gterm"><div class="gt">status</div><div class="gx"><code>planned·active·retired·unknown</code> — retired is soft-delete, excluded from reads.</div></div>
+          <div class="gterm"><div class="gt">verified_at</div><div class="gx">Last explicit verification. Not liveness; staleness feeds doc gaps.</div></div>
+          <div class="gterm"><div class="gt">source · version</div><div class="gx"><code>manual·agent·import</code> provenance; <code>version</code> = optimistic concurrency (<code>If-Match</code>).</div></div>
+        </div>
+        <div class="grp"><h4>Relationship semantics</h4><div class="gd">Direction decides meaning</div>
+          <div class="gterm"><div class="gt">contains / hosts</div><div class="gx">Structural: parent→child, host→workload. hosts propagates failure downward.</div></div>
+          <div class="gterm"><div class="gt">depends_on / routes_to</div><div class="gx">Requirements: consumer→dependency, source→destination. Drive blast radius.</div></div>
+          <div class="gterm"><div class="gt">connects_to / backs_up_to / replicates_to</div><div class="gx">Documentation-only edges — never propagate impact.</div></div>
+        </div>
+        <div class="grp"><h4>Analysis vocabulary</h4><div class="gd">Reading the dashboards</div>
+          <div class="gterm"><div class="gt">doc gap</div><div class="gx">Missing owner / backup doc, unknown status, stale verification. Docs ≠ operations.</div></div>
+          <div class="gterm"><div class="gt">blast radius</div><div class="gx">Simulated propagation — potential impact, not a predicted outage.</div></div>
+          <div class="gterm"><div class="gt">impact levels</div><div class="gx"><code>unavailable · degraded · failover_required · unknown</code>.</div></div>
+          <div class="gterm"><div class="gt">availability group</div><div class="gx"><code>{"group","min_available"}</code> redundancy on edges; primary/standby failover.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ C — layered explainer ============ -->
+  <div class="variant">
+    <div class="vhead"><span class="vtag">C</span><span class="vname">Layered explainer</span>
+      <span class="vwhy">Spatial — kinds sit inside their OSI layer bands, rel kinds as a direction table, analysis terms at the end. Teaches the model visually.</span></div>
+    <div class="card">
+      <div class="lay-band"><div class="lbl infra">infra</div><div class="items">
+        <div class="kv"><div class="kn" style="color:#a78bfa">provider</div><div class="kd">Cloud or infrastructure provider</div></div>
+        <div class="kv"><div class="kn" style="color:#c4b5fd">region</div><div class="kd">Provider region or geographic area</div></div>
+        <div class="kv"><div class="kn" style="color:#e879f9">site</div><div class="kd">Physical site or datacenter</div></div>
+      </div></div>
+      <div class="lay-band"><div class="lbl L3">L3</div><div class="items">
+        <div class="kv"><div class="kn" style="color:#38bdf8">network / subnet</div><div class="kd">VPC and subnetwork</div></div>
+        <div class="kv"><div class="kn" style="color:#60a5fa">server / vm / cluster / container</div><div class="kd">Compute hosts and workloads</div></div>
+        <div class="kv"><div class="kn" style="color:#a1a1aa">ip_address</div><div class="kd">IP or CIDR allocation</div></div>
+        <div class="kv"><div class="kn" style="color:#fbbf24">storage / backup</div><div class="kd">Volumes, backup targets</div></div>
+      </div></div>
+      <div class="lay-band"><div class="lbl L4">L4</div><div class="items">
+        <div class="kv"><div class="kn" style="color:#fb7185">load_balancer</div><div class="kd">Traffic distribution</div></div>
+        <div class="kv"><div class="kn" style="color:#f87171">firewall</div><div class="kd">Security group / filtering</div></div>
+        <div class="kv"><div class="kn" style="color:#a1a1aa">port_listener</div><div class="kd">TCP/UDP listening endpoint</div></div>
+      </div></div>
+      <div class="lay-band"><div class="lbl L7">L7</div><div class="items">
+        <div class="kv"><div class="kn" style="color:#4ade80">application / service</div><div class="kd">Apps and workloads</div></div>
+        <div class="kv"><div class="kn" style="color:#fb923c">database</div><div class="kd">Database</div></div>
+        <div class="kv"><div class="kn" style="color:#a1a1aa">api_endpoint / certificate</div><div class="kd">HTTP endpoints, TLS anchors</div></div>
+        <div class="kv"><div class="kn" style="color:#f472b6">dns_record</div><div class="kd">DNS record</div></div>
+      </div></div>
+
+      <div style="margin:18px 0 8px;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--muted)">RELATIONSHIP KINDS — DIRECTION DECIDES MEANING</div>
+      <div class="relrow"><span class="rn">contains</span><span class="dir">parent → child</span><span class="mn">Logical/physical containment; acyclic.</span></div>
+      <div class="relrow"><span class="rn">hosts</span><span class="dir">host → workload</span><span class="mn">Runs-on; propagates failure to workloads.</span></div>
+      <div class="relrow"><span class="rn">depends_on</span><span class="dir">consumer → dependency</span><span class="mn">Hard requirement; cycles allowed; drives blast radius.</span></div>
+      <div class="relrow"><span class="rn">connects_to</span><span class="dir">initiator → peer</span><span class="mn">Documented connectivity — never propagates.</span></div>
+      <div class="relrow"><span class="rn">backs_up_to</span><span class="dir">protected → backup</span><span class="mn">Backup documentation; absence ≠ no backup.</span></div>
+      <div class="relrow"><span class="rn">replicates_to</span><span class="dir">primary → replica</span><span class="mn">Replication target; no impact propagation.</span></div>
+      <div class="relrow"><span class="rn">routes_to</span><span class="dir">source → destination</span><span class="mn">Routing; ungrouped routing → unknown impact.</span></div>
+
+      <div style="margin:18px 0 8px;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--muted)">STATE &amp; ANALYSIS</div>
+      <div class="relrow"><span class="rn">status</span><span class="dir">planned·active·retired·unknown</span><span class="mn">Lifecycle; retired = soft-deleted.</span></div>
+      <div class="relrow"><span class="rn">verified_at</span><span class="dir">timestamp · nullable</span><span class="mn">Last explicit verification — not liveness.</span></div>
+      <div class="relrow"><span class="rn">doc gap</span><span class="dir">4 issue codes</span><span class="mn">missing_owner · unknown_status · missing_backup_documentation · stale_verification.</span></div>
+      <div class="relrow"><span class="rn">blast radius</span><span class="dir">simulation</span><span class="mn">Potential impact — not a predicted outage.</span></div>
+    </div>
+  </div>
+
+  <!-- ============ D — FAQ prose ============ -->
+  <div class="variant">
+    <div class="vhead"><span class="vtag">D</span><span class="vname">FAQ / guided reading</span>
+      <span class="vwhy">Question-first — each answer is a short paragraph, expandable. Friendliest for newcomers; least scannable as a reference.</span></div>
+    <div class="card"><div class="faq">
+      <details open><summary><span class="q-mark">Q</span><span>What is a resource?</span></summary>
+        <div class="a">A tracked infrastructure asset — anything worth documenting: a server, a database, even an IP allocation. It has an immutable <code>id</code>, a fixed <em>kind</em>, and lifecycle fields like <code>status</code> and <code>verified_at</code>.</div></details>
+      <details><summary><span class="q-mark">Q</span><span>What do the OSI layer tags mean?</span></summary>
+        <div class="a">Every kind sits in one of <code>infra · L3 · L4 · L7</code> — physical estate, network/compute, transport, application. The tag drives the stratified topology view and the inventory layer filter.</div></details>
+      <details><summary><span class="q-mark">Q</span><span>How are relationships different from kinds?</span></summary>
+        <div class="a">Kinds describe <em>what</em> a resource is; relationships describe <em>how two resources relate</em>. Direction matters — <code>hosts</code> runs host→workload, <code>depends_on</code> runs consumer→dependency. Edge rules constrain which kind pairs may connect.</div></details>
+      <details><summary><span class="q-mark">Q</span><span>Which edges actually propagate an outage?</span></summary>
+        <div class="a">Only reverse <code>depends_on</code>, reverse <code>routes_to</code> and forward <code>hosts</code> (plus optional <code>contains</code> for site/provider failure). Connectivity, backup and replication edges are documentation — they never imply propagation.</div></details>
+      <details><summary><span class="q-mark">Q</span><span>What is a “doc gap”?</span></summary>
+        <div class="a">A resource flagged for incomplete documentation: missing owner, unknown status, missing backup documentation, or stale verification. <em>A gap is a bookkeeping flag — not proof that the operational control is missing.</em></div></details>
+      <details><summary><span class="q-mark">Q</span><span>What do the impact levels mean?</span></summary>
+        <div class="a"><code>unavailable</code> (fails), <code>degraded</code> (enough group members remain), <code>failover_required</code> (a standby must be promoted), <code>unknown</code> (conditional or missing policy). Operational resources are omitted from results.</div></details>
+      <details><summary><span class="q-mark">Q</span><span>What are availability groups?</span></summary>
+        <div class="a">An edge property <code>{"group","min_available"}</code> marking members of a redundancy group. Set <code>min_available</code> to N for quorum, or <em>primary/standby</em> with 1 for failover. Ungrouped dependencies are treated as required.</div></details>
+      <details><summary><span class="q-mark">Q</span><span>What do source and version mean on a resource?</span></summary>
+        <div class="a"><code>source</code> is provenance — <code>manual · agent · import</code>. <code>version</code> is the optimistic-concurrency counter: send it as <code>If-Match</code> on writes, and retry on 412.</div></details>
+    </div></div>
+  </div>
+
+  <div class="foot">artifact: docs/design/glossary-alternatives.html — pick a variant, then it gets ported to a real /glossary route</div>
+</div>
+</body>
+</html>

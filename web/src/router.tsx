@@ -172,6 +172,11 @@ export function buildRouter(queryClient: QueryClient) {
     validateSearch: (search) => v.parse(impactSearch, search),
     component: lazyRouteComponent(() => import("@/pages/impact"), "ImpactPage"),
   });
+  const glossaryRoute = createRoute({
+    getParentRoute: () => appRoute,
+    path: "/glossary",
+    component: lazyRouteComponent(() => import("@/pages/glossary"), "GlossaryPage"),
+  });
   const auditRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/audit",
@@ -194,6 +199,7 @@ export function buildRouter(queryClient: QueryClient) {
       resourceRoute,
       topologyRoute,
       impactRoute,
+      glossaryRoute,
       auditRoute,
       settingsRoute,
     ]),

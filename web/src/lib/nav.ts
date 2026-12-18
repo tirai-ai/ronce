@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Boxes,
   LayoutDashboard,
   Network,
@@ -19,6 +20,7 @@ export const NAV: {
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/topology", label: "Topology", icon: Network },
   { to: "/impact", label: "Impact", icon: Zap },
+  { to: "/glossary", label: "Glossary", icon: BookOpen },
   { to: "/audit", label: "Audit", icon: ScrollText, adminOnly: true },
   { to: "/settings", label: "Settings", icon: Settings },
 ];

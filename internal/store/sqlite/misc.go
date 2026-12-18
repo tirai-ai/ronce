@@ -221,9 +221,22 @@ type IdemRecord struct {
 
 // GetIdempotencyKey fetches a stored response for (key, actor, endpoint).
 func (db *DB) GetIdempotencyKey(ctx context.Context, key, actorID, endpoint string) (*IdemRecord, error) {
-	row := db.Read.QueryRowContext(ctx,
+	return scanIdem(db.Read.QueryRowContext(ctx,
 		`SELECT request_hash, status_code, response FROM idempotency_keys
-		 WHERE key=? AND actor_id=? AND endpoint=?`, key, actorID, endpoint)
+		 WHERE key=? AND actor_id=? AND endpoint=?`, key, actorID, endpoint))
+}
+
+// GetIdempotencyKeyTx is the in-transaction variant. Callers performing
+// check-then-act on the write pool MUST use this: the write pool is a
+// single connection, so a lookup inside the mutation's transaction sees
+// the latest committed state and cannot race another writer.
+func GetIdempotencyKeyTx(ctx context.Context, tx *sql.Tx, key, actorID, endpoint string) (*IdemRecord, error) {
+	return scanIdem(tx.QueryRowContext(ctx,
+		`SELECT request_hash, status_code, response FROM idempotency_keys
+		 WHERE key=? AND actor_id=? AND endpoint=?`, key, actorID, endpoint))
+}
+
+func scanIdem(row *sql.Row) (*IdemRecord, error) {
 	var rec IdemRecord
 	var resp string
 	err := row.Scan(&rec.RequestHash, &rec.StatusCode, &resp)
@@ -237,12 +250,18 @@ func (db *DB) GetIdempotencyKey(ctx context.Context, key, actorID, endpoint stri
 	return &rec, nil
 }
 
-// PutIdempotencyKey stores the response inside tx.
+// PutIdempotencyKey stores the response inside tx. A conflicting insert
+// means the caller skipped GetIdempotencyKeyTx — a bug, not a race — so
+// it is reported rather than ignored.
 func PutIdempotencyKey(ctx context.Context, tx *sql.Tx, key, actorID, endpoint, reqHash string, status int, resp []byte) error {
 	_, err := tx.ExecContext(ctx,
-		`INSERT OR IGNORE INTO idempotency_keys
+		`INSERT INTO idempotency_keys
 			(key, actor_id, endpoint, request_hash, status_code, response, created_at)
 			VALUES (?,?,?,?,?,?,?)`,
 		key, actorID, endpoint, reqHash, status, string(resp), now())
+	if isUniqueViolation(err) {
+		return domain.NewErr(409, "idempotency_conflict",
+			"idempotency key was already used")
+	}
 	return err
 }

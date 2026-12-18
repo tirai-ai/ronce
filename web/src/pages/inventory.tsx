@@ -43,6 +43,7 @@ import {
   layerTone,
   OSI_LAYERS,
   STATUSES,
+  type DocumentationGap,
   type Kind,
   type Page,
   type Resource,
@@ -101,6 +102,11 @@ export function InventoryPage() {
     queryFn: async () => (await api.get<{ data: Kind[] }>("/resource-kinds")).data,
   });
 
+  const { data: gaps } = useQuery({
+    queryKey: ["gaps"],
+    queryFn: async () => (await api.get<{ data: DocumentationGap[] }>("/gaps")).data,
+  });
+
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ["resources", filters, cursor, PAGE_SIZE],
     queryFn: async () =>
@@ -112,6 +118,7 @@ export function InventoryPage() {
 
   const rows = data?.data ?? [];
   const kindLayers = new Map((kinds ?? []).map((kind) => [kind.name, kind.osi_layer ?? "infra"]));
+  const gapById = new Map((gaps ?? []).map((g) => [g.resource.id, g]));
 
   const envCount = new Set(rows.map((r) => r.environment).filter(Boolean)).size;
 
@@ -196,6 +203,7 @@ export function InventoryPage() {
           <TableBody>
             {rows.map((r) => {
               const resourceLayer = kindLayers.get(r.kind);
+              const gap = gapById.get(r.id);
               return (
                 <TableRow
                   key={r.id}
@@ -216,6 +224,15 @@ export function InventoryPage() {
                     >
                       {r.name}
                     </Link>
+                    {gap && (
+                      <span
+                        aria-label="needs attention"
+                        title={`Needs attention: ${gap.issues.join(", ")}`}
+                        className="ml-1 font-mono text-amber-400"
+                      >
+                        *
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="px-4 py-3">
                     <KindBadge kind={r.kind} />
