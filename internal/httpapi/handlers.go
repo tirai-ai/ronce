@@ -47,6 +47,17 @@ func (s *Server) listResources(w http.ResponseWriter, r *http.Request) {
 		Cursor:      r.URL.Query().Get("cursor"),
 		Limit:       queryInt(r, "limit", 100),
 	}
+	if r.URL.Query().Get("attention") == "true" {
+		gaps, err := s.svc.DocumentationGaps(r.Context(), actor, 90, 5000)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		f.IDs = make([]string, len(gaps))
+		for i, g := range gaps {
+			f.IDs[i] = g.Resource.ID
+		}
+	}
 	page, err := s.svc.ListResources(r.Context(), actor, f)
 	if err != nil {
 		writeErr(w, r, err)

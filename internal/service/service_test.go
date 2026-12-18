@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -262,6 +263,96 @@ func TestUnknownKindRejected(t *testing.T) {
 	var de *domain.Err
 	if !errors.As(err, &de) || de.Code != "unknown_kind" {
 		t.Fatalf("want unknown_kind, got %v", err)
+	}
+}
+
+// ---- runtime validation (internal/validate) ----
+
+func TestCreateResourceValidation(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+
+	cases := []struct {
+		name   string
+		mutate func(*service.ResourceInput)
+		field  string
+	}{
+		{"empty name", func(in *service.ResourceInput) { in.Name = strp("") }, "name"},
+		{"name too long", func(in *service.ResourceInput) { in.Name = strp(strings.Repeat("n", 256)) }, "name"},
+		{"bad status", func(in *service.ResourceInput) { in.Status = strp("bogus") }, "status"},
+		{"empty tag", func(in *service.ResourceInput) { in.Tags = &[]string{""} }, "tags"},
+		{"tag too long", func(in *service.ResourceInput) { in.Tags = &[]string{strings.Repeat("t", 129)} }, "tags"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := resInput("server", "ok")
+			tc.mutate(&in)
+			_, _, err := svc.CreateResource(ctx, admin, "r", in, "")
+			var de *domain.Err
+			if !errors.As(err, &de) || de.StatusCode != 422 || de.Code != "validation" {
+				t.Fatalf("want 422 validation, got %v", err)
+			}
+			if !strings.Contains(de.Message, tc.field) {
+				t.Fatalf("message %q does not name field %q", de.Message, tc.field)
+			}
+		})
+	}
+}
+
+func TestNameBoundaryRunes(t *testing.T) {
+	svc := newTestSvc(t)
+	// Exactly 255 chars passes.
+	mustCreate(t, svc, admin, resInput("server", strings.Repeat("n", 255)))
+	// The length rule counts runes, not bytes: 200 multi-byte chars
+	// (600 bytes) is valid.
+	mustCreate(t, svc, admin, resInput("server", strings.Repeat("é", 200)))
+}
+
+func TestUpdateResourceValidation(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	r := mustCreate(t, svc, admin, resInput("server", "web-01"))
+	got, _ := svc.GetResource(ctx, admin, r.ID)
+
+	in := service.ResourceInput{Status: strp("bogus")}
+	_, err := svc.UpdateResource(ctx, admin, "r", r.ID, in, got.Version)
+	var de *domain.Err
+	if !errors.As(err, &de) || de.Code != "validation" {
+		t.Fatalf("want validation error, got %v", err)
+	}
+}
+
+func TestUserAndTokenValidation(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+
+	if _, err := svc.CreateUser(ctx, admin, "bad name!", "long-enough-password",
+		domain.RoleViewer, "r"); err == nil {
+		t.Fatal("invalid username accepted")
+	}
+	if _, err := svc.CreateUser(ctx, admin, "okname", "long-enough-password",
+		"superadmin", "r"); err == nil {
+		t.Fatal("invalid role accepted")
+	}
+	if _, err := svc.CreateUser(ctx, admin, "okname", "short",
+		domain.RoleViewer, "r"); err == nil {
+		t.Fatal("weak password accepted")
+	}
+	if _, err := svc.CreateAPIToken(ctx, admin, "t",
+		[]string{"read", "launch_missiles"}, nil, "r"); err == nil {
+		t.Fatal("unknown scope accepted")
+	}
+
+	u, err := svc.CreateUser(ctx, admin, "editor1", "long-enough-password",
+		domain.RoleEditor, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	badRole := "superadmin"
+	_, err = svc.UpdateUser(ctx, admin, u.ID, service.UserInput{Role: &badRole}, "r")
+	var de *domain.Err
+	if !errors.As(err, &de) || de.Code != "validation" {
+		t.Fatalf("want validation error on bad role, got %v", err)
 	}
 }
 

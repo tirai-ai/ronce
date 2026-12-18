@@ -19,6 +19,7 @@ import (
 	"github.com/tirai/ronce/internal/domain"
 	"github.com/tirai/ronce/internal/graph"
 	"github.com/tirai/ronce/internal/store/sqlite"
+	"github.com/tirai/ronce/internal/validate"
 )
 
 // Service wires the store and configuration.
@@ -67,13 +68,13 @@ func (s *Service) SecureCookies() bool { return s.secureCookies }
 // update; on create, required fields are validated.
 type ResourceInput struct {
 	Kind        *string          `json:"kind"`
-	Name        *string          `json:"name"`
+	Name        *string          `json:"name"        validate:"omitempty,min=1,max=255"`
 	Description *string          `json:"description"`
 	Environment *string          `json:"environment"`
-	Status      *string          `json:"status"`
+	Status      *string          `json:"status"      validate:"omitempty,oneof=planned active retired unknown"`
 	Owner       *string          `json:"owner"`
 	Criticality *string          `json:"criticality"`
-	Tags        *[]string        `json:"tags"`
+	Tags        *[]string        `json:"tags"        validate:"omitempty,dive,min=1,max=128"`
 	Properties  *json.RawMessage `json:"properties"`
 	VerifiedAt  *time.Time       `json:"verified_at"`
 }
@@ -146,15 +147,6 @@ func validProperties(raw json.RawMessage) error {
 	return checkNoSecrets(m)
 }
 
-func validTags(tags []string) error {
-	for _, t := range tags {
-		if len(t) == 0 || len(t) > 128 {
-			return domain.NewErr(422, "invalid_tags", "tags must be 1-128 characters")
-		}
-	}
-	return nil
-}
-
 func sourceFor(actor domain.Actor) string {
 	switch actor.Type {
 	case "token":
@@ -190,23 +182,14 @@ func (s *Service) CreateResource(ctx context.Context, actor domain.Actor, reques
 	if in.Kind == nil || in.Name == nil {
 		return 0, nil, domain.NewErr(422, "validation", "kind and name are required")
 	}
-	if *in.Name == "" || len(*in.Name) > 255 {
-		return 0, nil, domain.NewErr(422, "validation", "name must be 1-255 characters")
+	if err := validate.Struct(in); err != nil {
+		return 0, nil, err
 	}
 	if ok, err := s.db.KindExists(ctx, *in.Kind); err != nil {
 		return 0, nil, err
 	} else if !ok {
 		return 0, nil, domain.Errf(422, "unknown_kind",
 			"resource kind %q is not registered; create it first", *in.Kind)
-	}
-	if in.Status != nil && !domain.ValidStatus(*in.Status) {
-		return 0, nil, domain.NewErr(422, "validation",
-			"status must be one of planned, active, retired, unknown")
-	}
-	if in.Tags != nil {
-		if err := validTags(*in.Tags); err != nil {
-			return 0, nil, err
-		}
 	}
 	if in.Properties != nil {
 		if err := validProperties(*in.Properties); err != nil {
@@ -297,14 +280,8 @@ func (s *Service) UpdateResource(ctx context.Context, actor domain.Actor, reques
 	if expectedVersion <= 0 {
 		return nil, domain.NewErr(400, "if_match_required", "If-Match version is required")
 	}
-	if in.Status != nil && !domain.ValidStatus(*in.Status) {
-		return nil, domain.NewErr(422, "validation",
-			"status must be one of planned, active, retired, unknown")
-	}
-	if in.Tags != nil {
-		if err := validTags(*in.Tags); err != nil {
-			return nil, err
-		}
+	if err := validate.Struct(in); err != nil {
+		return nil, err
 	}
 	if in.Properties != nil {
 		if err := validProperties(*in.Properties); err != nil {
@@ -336,9 +313,6 @@ func (s *Service) UpdateResource(ctx context.Context, actor domain.Actor, reques
 			cur.Kind = *in.Kind
 		}
 		if in.Name != nil {
-			if *in.Name == "" || len(*in.Name) > 255 {
-				return domain.NewErr(422, "validation", "name must be 1-255 characters")
-			}
 			cur.Name = *in.Name
 		}
 		if in.Description != nil {

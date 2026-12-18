@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +11,7 @@ import (
 	"github.com/tirai/ronce/internal/auth"
 	"github.com/tirai/ronce/internal/domain"
 	"github.com/tirai/ronce/internal/store/sqlite"
+	"github.com/tirai/ronce/internal/validate"
 )
 
 // SessionPair is returned on login/setup: the opaque session token for
@@ -23,14 +23,11 @@ type SessionPair struct {
 	ExpiresAt    time.Time
 }
 
-var usernameRE = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
-
 func validatePassword(pw string) error {
-	if len(pw) < 12 {
-		return domain.NewErr(422, "weak_password", "password must be at least 12 characters")
-	}
-	if len(pw) > 256 {
-		return domain.NewErr(422, "weak_password", "password too long")
+	if err := validate.Var("password", pw, "min=12,max=256"); err != nil {
+		de := domain.AsErr(err)
+		de.Code = "weak_password"
+		return de
 	}
 	return nil
 }
@@ -57,8 +54,8 @@ func (s *Service) Setup(ctx context.Context, bootstrapSecret, username, password
 	if subtleCompare(bootstrapSecret, s.bootstrapSecret) != 1 {
 		return nil, domain.NewErr(403, "forbidden", "invalid bootstrap secret")
 	}
-	if !usernameRE.MatchString(username) {
-		return nil, domain.NewErr(422, "validation", "invalid username")
+	if err := validate.Var("username", username, "username"); err != nil {
+		return nil, err
 	}
 	if err := validatePassword(password); err != nil {
 		return nil, err
@@ -183,13 +180,11 @@ func (s *Service) CreateUser(ctx context.Context, actor domain.Actor, username, 
 	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
 	}
-	if !usernameRE.MatchString(username) {
-		return nil, domain.NewErr(422, "validation", "invalid username")
+	if err := validate.Var("username", username, "username"); err != nil {
+		return nil, err
 	}
-	switch role {
-	case domain.RoleAdmin, domain.RoleEditor, domain.RoleViewer:
-	default:
-		return nil, domain.NewErr(422, "validation", "role must be admin, editor or viewer")
+	if err := validate.Var("role", role, "oneof=admin editor viewer"); err != nil {
+		return nil, err
 	}
 	if err := validatePassword(password); err != nil {
 		return nil, err
@@ -212,14 +207,20 @@ func (s *Service) CreateUser(ctx context.Context, actor domain.Actor, username, 
 	return u, nil
 }
 
-// UpdateUser patches role/active/username with last-admin protection.
-func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string, in struct {
-	Username *string `json:"username"`
-	Role     *string `json:"role"`
+// UserInput is the PATCH payload for UpdateUser; nil fields are ignored.
+type UserInput struct {
+	Username *string `json:"username" validate:"omitempty,username"`
+	Role     *string `json:"role"     validate:"omitempty,oneof=admin editor viewer"`
 	Active   *bool   `json:"active"`
-}, requestID string) (*domain.User, error) {
+}
+
+// UpdateUser patches role/active/username with last-admin protection.
+func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string, in UserInput, requestID string) (*domain.User, error) {
 	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
+	}
+	if err := validate.Struct(in); err != nil {
+		return nil, err
 	}
 	u, err := s.db.GetUser(ctx, id)
 	if err != nil {
@@ -227,18 +228,10 @@ func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string,
 	}
 	before := *u
 	if in.Username != nil {
-		if !usernameRE.MatchString(*in.Username) {
-			return nil, domain.NewErr(422, "validation", "invalid username")
-		}
 		u.Username = *in.Username
 	}
 	if in.Role != nil {
-		switch *in.Role {
-		case domain.RoleAdmin, domain.RoleEditor, domain.RoleViewer:
-			u.Role = *in.Role
-		default:
-			return nil, domain.NewErr(422, "validation", "invalid role")
-		}
+		u.Role = *in.Role
 	}
 	if in.Active != nil {
 		u.Active = *in.Active
@@ -313,18 +306,14 @@ func (s *Service) CreateAPIToken(ctx context.Context, actor domain.Actor, name s
 	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
 	}
-	if name == "" || len(name) > 128 {
-		return nil, domain.NewErr(422, "validation", "name is required (max 128 chars)")
+	if err := validate.Var("name", name, "required,max=128"); err != nil {
+		return nil, err
 	}
 	if len(scopes) == 0 {
 		scopes = []string{domain.ScopeRead}
 	}
-	for _, sc := range scopes {
-		switch sc {
-		case domain.ScopeRead, domain.ScopeWrite, domain.ScopeRetire, domain.ScopeAudit:
-		default:
-			return nil, domain.Errf(422, "validation", "unknown scope %q", sc)
-		}
+	if err := validate.Var("scopes", scopes, "dive,oneof=read write retire audit"); err != nil {
+		return nil, err
 	}
 	secret, prefix := auth.NewAPIToken()
 	t := &domain.APIToken{

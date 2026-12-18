@@ -34,6 +34,12 @@ const inventorySearch = v.object({
   layer: optEnum(OSI_LAYERS),
   environment: optEnum(ENVS),
   status: optEnum(STATUSES),
+  attention: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((s) => (s === true || s === "true" ? true : undefined)),
+    ),
+  ),
 });
 
 const topologySearch = v.object({

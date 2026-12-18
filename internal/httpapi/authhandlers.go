@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/tirai/ronce/internal/domain"
+	"github.com/tirai/ronce/internal/service"
 )
 
 // setupState reports whether first-run setup is still required. Public:
@@ -151,11 +152,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Username *string `json:"username"`
-		Role     *string `json:"role"`
-		Active   *bool   `json:"active"`
-	}
+	var in service.UserInput
 	if err := decodeJSON(w, r, &in); err != nil {
 		writeErr(w, r, err)
 		return

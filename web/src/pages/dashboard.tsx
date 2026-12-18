@@ -100,22 +100,38 @@ export function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-2 divide-x divide-border border-b border-border lg:grid-cols-4">
-        {stats.map(([label, n, sub], i) => (
-          <div
-            key={label}
-            className={cn(
-              "px-5 py-4",
-              i === 0 && "pl-0",
-              label === "doc gaps" && gapCount > 0 && "[&_*]:!text-amber-500",
-            )}
-          >
-            <p className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-              {label}
-            </p>
-            <p className="mt-1 font-mono text-3xl font-semibold tracking-tight tabular-nums">{n}</p>
-            <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">{sub}</p>
-          </div>
-        ))}
+        {stats.map(([label, n, sub], i) => {
+          const className = cn(
+            "px-5 py-4",
+            i === 0 && "pl-0",
+            label === "doc gaps" && gapCount > 0 && "[&_*]:!text-amber-500",
+          );
+          const body = (
+            <>
+              <p className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                {label}
+              </p>
+              <p className="mt-1 font-mono text-3xl font-semibold tracking-tight tabular-nums">
+                {n}
+              </p>
+              <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">{sub}</p>
+            </>
+          );
+          return label === "doc gaps" ? (
+            <Link
+              key={label}
+              to="/inventory"
+              search={{ attention: true }}
+              className={cn(className, "transition hover:bg-muted/40")}
+            >
+              {body}
+            </Link>
+          ) : (
+            <div key={label} className={className}>
+              {body}
+            </div>
+          );
+        })}
       </div>
 
       <div className="grid gap-8 pt-6 lg:grid-cols-3">

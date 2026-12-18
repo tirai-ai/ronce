@@ -59,22 +59,26 @@ export function InventoryPage() {
   const q = search.q ?? "";
   const [qDraft, setQDraft] = useState(q);
   const layer = search.layer ?? "";
+  const attention = search.attention === true;
   const filters = {
     kind: search.kind ?? "",
     environment: search.environment ?? "",
     status: search.status ?? "",
     layer,
     q,
+    attention: attention ? "true" : "",
   };
   const filtersKey = JSON.stringify(filters);
 
-  const setFilter = (k: string, v: string) => {
+  const setSearch = (patch: Partial<typeof search>) => {
     navigate({
       to: "/inventory",
-      search: { ...search, [k]: v || undefined } as typeof search,
+      search: { ...search, ...patch },
       replace: true,
     });
   };
+  const setFilter = (k: string, v: string) =>
+    setSearch({ [k]: v || undefined } as Partial<typeof search>);
 
   // q lives in the URL but typing shouldn't navigate per keystroke.
   useEffect(() => setQDraft(q), [q]);
@@ -153,9 +157,16 @@ export function InventoryPage() {
         />
         <SelectFilter
           label="Status"
-          value={filters.status}
-          options={STATUSES}
-          onChange={(v) => setFilter("status", v)}
+          value={attention ? "attention" : filters.status}
+          options={[...STATUSES, "attention"]}
+          labels={{ attention: "needs attention" }}
+          onChange={(v) =>
+            setSearch(
+              v === "attention"
+                ? { status: undefined, attention: true }
+                : { status: (v || undefined) as typeof search.status, attention: undefined },
+            )
+          }
         />
       </div>
 
@@ -290,11 +301,13 @@ function SelectFilter({
   label,
   value,
   options,
+  labels,
   onChange,
 }: {
   label: string;
   value: string;
   options: readonly string[];
+  labels?: Record<string, string>;
   onChange: (v: string) => void;
 }) {
   return (
@@ -303,7 +316,7 @@ function SelectFilter({
       onValueChange={(v) => onChange(v === "__all__" ? "" : v)}
       options={[
         { value: "__all__", label: `All ${label.toLowerCase()}` },
-        ...options.map((o) => ({ value: o, label: o })),
+        ...options.map((o) => ({ value: o, label: labels?.[o] ?? o })),
       ]}
       placeholder={label}
       searchPlaceholder={`Search ${label.toLowerCase()}…`}

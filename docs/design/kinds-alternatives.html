@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kinds — design alternatives</title>
+<style>
+  :root {
+    --bg: #0a0a0c;
+    --card: #101014;
+    --card2: #141419;
+    --border: #232329;
+    --text: #e4e4e7;
+    --muted: #7c7c86;
+    --faint: #52525b;
+    --indigo: #818cf8;
+    --cyan: #22d3ee;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .page { max-width: 1080px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 28px; }
+
+  .variant { margin-bottom: 64px; }
+  .vhead {
+    display: flex; align-items: baseline; gap: 12px;
+    border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 16px;
+  }
+  .vtag {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
+    color: var(--indigo); text-transform: uppercase;
+  }
+  .vname { font-size: 15px; font-weight: 600; }
+  .vwhy { font-size: 12px; color: var(--muted); margin-left: auto; text-align: right; max-width: 46ch; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px;
+  }
+  .card h3 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .card .desc { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+  .sect {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .14em;
+    color: var(--muted); text-transform: uppercase; margin: 18px 0 10px;
+  }
+  .sect:first-child { margin-top: 0; }
+
+  /* kind chip — mirrors KindBadge colors */
+  .k {
+    display: inline-flex; align-items: center;
+    font-family: var(--mono); font-size: 11.5px;
+    padding: 2px 8px; border-radius: 6px;
+    background: rgba(255,255,255,.06); color: #d4d4d8;
+    white-space: nowrap;
+  }
+  .k.lit { box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+  .lay {
+    font-family: var(--mono); font-size: 9.5px; padding: 1px 5px;
+    border-radius: 4px; margin-left: 5px;
+  }
+  .lay.infra { color: var(--amber); background: rgba(251,191,36,.12); }
+  .lay.L3 { color: var(--emerald); background: rgba(52,211,153,.12); }
+  .lay.L4 { color: var(--cyan); background: rgba(34,211,238,.12); }
+  .lay.L7 { color: var(--indigo); background: rgba(129,140,248,.12); }
+
+  /* ===== variant A: layer bands + rule cards ===== */
+  .bands { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .band { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .band .bh {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .14em;
+    text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between;
+  }
+  .band .bh b { font-weight: 500; }
+  .band .cells { display: flex; flex-wrap: wrap; gap: 5px; }
+  .band.infra { border-top: 2px solid var(--amber); } .band.infra .bh { color: var(--amber); }
+  .band.L3 { border-top: 2px solid var(--emerald); } .band.L3 .bh { color: var(--emerald); }
+  .band.L4 { border-top: 2px solid var(--cyan); } .band.L4 .bh { color: var(--cyan); }
+  .band.L7 { border-top: 2px solid var(--indigo); } .band.L7 .bh { color: var(--indigo); }
+
+  .rulecards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }
+  .rc { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--card2); }
+  .rc h4 { margin: 0; font-family: var(--mono); font-size: 12px; font-weight: 600; color: #c4b5fd; }
+  .rc .rd { font-size: 11px; color: var(--faint); margin: 2px 0 10px; }
+  .rule { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 11px; }
+  .rule + .rule { border-top: 1px dashed #1e1e24; }
+  .rule .src { flex: 0 0 auto; }
+  .rule .arrow { color: var(--faint); font-family: var(--mono); }
+  .rule .tgts { display: flex; flex-wrap: wrap; gap: 4px; }
+  .rule .any { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+
+  /* ===== variant B: adjacency matrix ===== */
+  .mtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .mtab {
+    font-family: var(--mono); font-size: 11px; padding: 4px 10px;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .mtab.on { background: rgba(129,140,248,.15); color: var(--indigo); border-color: rgba(129,140,248,.4); }
+  .matrixwrap { overflow-x: auto; }
+  table.mx { border-collapse: collapse; font-family: var(--mono); font-size: 10px; }
+  table.mx th { padding: 3px 4px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+  table.mx th.col { writing-mode: vertical-rl; transform: rotate(180deg); text-align: left; height: 110px; vertical-align: bottom; }
+  table.mx th.row { text-align: right; padding-right: 8px; }
+  table.mx td { width: 20px; height: 20px; text-align: center; padding: 0; }
+  table.mx td i {
+    display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+    background: #1c1c22;
+  }
+  table.mx td.on i { background: var(--indigo); box-shadow: 0 0 6px rgba(129,140,248,.35); }
+  table.mx tr:hover td i { background: #2a2a33; }
+  table.mx tr:hover td.on i { background: var(--indigo); }
+  .mnote { color: var(--muted); font-size: 11px; margin-top: 10px; font-family: var(--mono); }
+
+  /* ===== variant C: spec-sheet ===== */
+  .sheet { display: grid; grid-template-columns: 240px 1fr; gap: 24px; }
+  .idx { font-family: var(--mono); font-size: 11.5px; }
+  .idx .g { margin-bottom: 14px; }
+  .idx .gh { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 6px; }
+  .idx .gh.infra { color: var(--amber); } .idx .gh.L3 { color: var(--emerald); }
+  .idx .gh.L4 { color: var(--cyan); } .idx .gh.L7 { color: var(--indigo); }
+  .idx .row { display: flex; justify-content: space-between; padding: 1.5px 0; }
+  .idx .row .n { }
+  .idx .row .d { color: var(--faint); font-size: 10px; text-align: right; padding-left: 10px; }
+  .spec { font-family: var(--mono); font-size: 11.5px; }
+  .spec .rk { margin-bottom: 16px; }
+  .spec .rkh { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 4px; margin-bottom: 6px; }
+  .spec .rkh b { color: #c4b5fd; font-weight: 600; font-size: 12.5px; }
+  .spec .rkh span { color: var(--faint); font-size: 10.5px; }
+  .spec .ln { padding: 1.5px 0; color: var(--muted); }
+  .spec .ln .s { font-weight: 600; }
+  .spec .ln .t { color: var(--muted); }
+
+  /* ===== variant D: graph minimap ===== */
+  .graphwrap { display: grid; grid-template-columns: 1fr 200px; gap: 16px; }
+  .gtabs { display: flex; flex-direction: column; gap: 6px; }
+  .gtab {
+    font-family: var(--mono); font-size: 11px; padding: 7px 10px; text-align: left;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card2); color: var(--muted); cursor: pointer;
+  }
+  .gtab.on { color: var(--indigo); border-color: rgba(129,140,248,.45); background: rgba(129,140,248,.08); }
+  .gtab small { display: block; color: var(--faint); font-size: 9.5px; margin-top: 1px; }
+  svg .edge { stroke: rgba(129,140,248,.4); stroke-width: 1.2; fill: none; }
+  svg .edge.any { stroke: rgba(124,124,134,.18); stroke-dasharray: 3 3; }
+  svg .node { cursor: default; }
+  svg .nn { font-family: var(--mono); font-size: 9.5px; fill: #d4d4d8; }
+  svg .ncol { font-family: var(--mono); font-size: 9px; letter-spacing: .14em; fill: var(--faint); text-transform: uppercase; }
+
+  .foot { color: var(--faint); font-size: 11px; font-family: var(--mono); margin-top: 40px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Kinds — design alternatives</h1>
+  <div class="sub">Settings → Kinds tab · 4 layout candidates · real taxonomy data (21 resource kinds, 7 relationship kinds)</div>
+  <div id="app"></div>
+  <div class="foot">artifact: docs/design/kinds-alternatives.html — pick a variant, then it gets ported to KindsTab in settings.tsx</div>
+</div>
+
+<script>
+/* ---- real data (internal/domain/edge_rules.go + resource_kinds) ---- */
+const LAYERS = ["infra", "L3", "L4", "L7"];
+const KIND_LAYER = {
+  provider:"infra", region:"infra", site:"infra",
+  network:"L3", subnet:"L3", server:"L3", vm:"L3", cluster:"L3",
+  container:"L3", storage:"L3", backup:"L3", ip_address:"L3",
+  firewall:"L4", load_balancer:"L4", port_listener:"L4",
+  application:"L7", service:"L7", database:"L7", api_endpoint:"L7",
+  dns_record:"L7", certificate:"L7",
+};
+const KIND_COLOR = {
+  provider:"#a78bfa", region:"#c4b5fd", site:"#e879f9", network:"#38bdf8",
+  subnet:"#7dd3fc", server:"#60a5fa", vm:"#22d3ee", cluster:"#818cf8",
+  container:"#2dd4bf", application:"#4ade80", service:"#34d399",
+  database:"#fb923c", load_balancer:"#fb7185", dns_record:"#f472b6",
+  storage:"#fbbf24", backup:"#a3e635", firewall:"#f87171",
+  // api_endpoint, certificate, ip_address, port_listener → neutral gray (uncolored in app)
+};
+const REL_DESC = {
+  contains:"Logical or physical containment (acyclic)",
+  hosts:"Workload runs on host",
+  depends_on:"Consumer requires dependency",
+  connects_to:"Documented connectivity",
+  backs_up_to:"Backup destination",
+  replicates_to:"Replication target",
+  routes_to:"Routing relationship",
+};
+const CONNECTABLE = ["network","subnet","server","vm","cluster","container","application",
+  "service","database","load_balancer","dns_record","storage","firewall","ip_address",
+  "port_listener","api_endpoint"];
+const RULES = {
+  contains: {
+    provider:["region","site","network"], region:["site","network"],
+    site:["network","server","storage","firewall","cluster"], network:["subnet","firewall"],
+    subnet:["server","vm","load_balancer","storage","ip_address"],
+    cluster:["server","vm","container","cluster"],
+    server:["vm","container","server","ip_address","port_listener"],
+    vm:["container","ip_address"], application:["api_endpoint"], service:["api_endpoint"],
+  },
+  hosts: {
+    provider:["region","site"], region:["site","server","cluster","network","storage"],
+    site:["server","cluster","network","storage","firewall"],
+    network:["subnet","load_balancer","firewall"], subnet:["server","vm","load_balancer","database"],
+    cluster:["container","application","service","database"],
+    server:["vm","container","application","service","database"],
+    vm:["container","application","service","database"],
+    load_balancer:["ip_address","port_listener","certificate"],
+  },
+  depends_on: null, // unconstrained
+  connects_to: Object.fromEntries(CONNECTABLE.map(k => [k, CONNECTABLE])),
+  backs_up_to: {
+    server:["backup","storage","database","server"], vm:["backup","storage","database","server"],
+    container:["backup","storage"], application:["backup","storage","database"],
+    service:["backup","storage","database"], database:["backup","storage","database","server"],
+    storage:["backup","storage"], cluster:["backup","storage","database"],
+  },
+  replicates_to: {
+    database:["database","storage"], storage:["storage","database"],
+    application:["application","service"], service:["service","application"],
+    cluster:["cluster","database","storage"],
+  },
+  routes_to: {
+    load_balancer:["port_listener","service","application","server","cluster","container"],
+    port_listener:["application","service","server","container"],
+    dns_record:["ip_address","load_balancer","service","application","server","cluster"],
+    firewall:["service","application","server","cluster","network","subnet"],
+  },
+};
+const REL_ORDER = ["contains","hosts","depends_on","connects_to","backs_up_to","replicates_to","routes_to"];
+const KINDS = Object.keys(KIND_LAYER).sort();
+
+const chip = (k, withLayer=false) =>
+  `<span class="k lit" style="${KIND_COLOR[k] ? `color:${KIND_COLOR[k]};background:${KIND_COLOR[k]}22` : ""}">${k}${withLayer ? `<i class="lay ${KIND_LAYER[k]}" style="font-style:normal">${KIND_LAYER[k]}</i>` : ""}</span>`;
+
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+
+/* ================= VARIANT A — layer bands + expandable rule cards ================= */
+function variantA() {
+  const bands = LAYERS.map(l => {
+    const ks = KINDS.filter(k => KIND_LAYER[k] === l);
+    return `<div class="band ${l}">
+      <div class="bh"><b>${l === "infra" ? "INFRA" : l}</b><span>${ks.length}</span></div>
+      <div class="cells">${ks.map(k => chip(k)).join("")}</div>
+    </div>`;
+  }).join("");
+
+  const cards = REL_ORDER.map(rel => {
+    const m = RULES[rel];
+    const rows = !m
+      ? `<div class="rule"><span class="any">any kind → any kind · unconstrained</span></div>`
+      : Object.entries(m).map(([s, ts]) =>
+          `<div class="rule"><span class="src">${chip(s)}</span><span class="arrow">→</span>
+           <span class="tgts">${ts.map(chip).join("")}</span></div>`).join("");
+    return `<div class="rc"><h4>${rel}</h4><div class="rd">${REL_DESC[rel]}</div>${rows}</div>`;
+  }).join("");
+
+  return `<div class="variant">
+    <div class="vhead"><span class="vtag">A</span><span class="vname">Layer bands + rule cards</span>
+      <span class="vwhy">Taxonomy readable as 4 layer bands; every rule shown as real badges, nothing truncated. 2-col cards, fully expanded.</span></div>
+    <div class="card">
+      <h3>Kinds</h3><div class="desc">The taxonomy is built-in and fixed — edge rules below constrain which kinds a relationship may connect.</div>
+      <div class="sect">Resource kinds · by OSI layer</div>
+      <div class="bands">${bands}</div>
+      <div class="sect">Relationship kinds · allowed edges</div>
+      <div class="rulecards">${cards}</div>
+    </div>
+  </div>`;
+}
+
+/* ================= VARIANT B — adjacency matrix ================= */
+function variantB() {
+  return `<div class="variant">
+    <div class="vhead"><span class="vtag">B</span><span class="vname">Adjacency matrix</span>
+      <span class="vwhy">One rel kind at a time as a source×target permission grid — dense, scannable, exposes asymmetry at a glance.</span></div>
+    <div class="card">
+      <h3>Kinds</h3><div class="desc">The taxonomy is built-in and fixed — edge rules below constrain which kinds a relationship may connect.</div>
+      <div class="sect">Resource kinds</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${KINDS.map(k => chip(k, true)).join("")}</div>
+      <div class="sect">Relationship kinds · allowed edges matrix</div>
+      <div class="mtabs" id="mtabs">${REL_ORDER.map((r, i) =>
+        `<button class="mtab${i === 0 ? " on" : ""}" data-rel="${r}">${r}</button>`).join("")}</div>
+      <div class="matrixwrap"><table class="mx" id="mx"></table></div>
+      <div class="mnote" id="mnote"></div>
+    </div>
+  </div>`;
+}
+function drawMatrix(rel) {
+  const m = RULES[rel];
+  const table = document.getElementById("mx");
+  const note = document.getElementById("mnote");
+  if (!m) {
+    table.innerHTML = "";
+    note.textContent = `${rel} — unconstrained: any of the ${KINDS.length} kinds may point to any kind.`;
+    return;
+  }
+  const srcs = Object.keys(m).sort();
+  const tgts = [...new Set(Object.values(m).flat())].sort();
+  table.innerHTML =
+    `<tr><th></th>${tgts.map(t => `<th class="col">${t}</th>`).join("")}</tr>` +
+    srcs.map(s =>
+      `<tr><th class="row" style="color:${KIND_COLOR[s] ?? "#a1a1aa"}">${s}</th>` +
+      tgts.map(t => `<td class="${m[s].includes(t) ? "on" : ""}"><i></i></td>`).join("") + `</tr>`
+    ).join("");
+  const n = Object.values(m).reduce((a, t) => a + t.length, 0);
+  note.textContent = `${rel} — ${srcs.length} source kinds × ${tgts.length} target kinds · ${n} allowed pairs · ${REL_DESC[rel].toLowerCase()}`;
+}
+
+/* ================= VARIANT C — dense spec-sheet ================= */
+function variantC() {
+  const idx = LAYERS.map(l => {
+    const ks = KINDS.filter(k => KIND_LAYER[k] === l);
+    return `<div class="g"><div class="gh ${l}">${l === "infra" ? "INFRA" : l} · ${ks.length}</div>
+      ${ks.map(k => `<div class="row"><span class="n" style="color:${KIND_COLOR[k] ?? "#a1a1aa"}">${k}</span></div>`).join("")}</div>`;
+  }).join("");
+
+  const spec = REL_ORDER.map(rel => {
+    const m = RULES[rel];
+    const lns = !m
+      ? `<div class="ln"><span class="t">* → *   (unconstrained)</span></div>`
+      : Object.entries(m).map(([s, ts]) =>
+          `<div class="ln"><span class="s" style="color:${KIND_COLOR[s] ?? "#a1a1aa"}">${s}</span>` +
+          ` <span class="t">→</span> ` +
+          ts.map(t => `<span style="color:${KIND_COLOR[t] ?? "#a1a1aa"}">${t}</span>`).join('<span class="t"> | </span>') +
+          `</div>`).join("");
+    return `<div class="rk"><div class="rkh"><b>${rel}</b><span>${REL_DESC[rel]}</span></div>${lns}</div>`;
+  }).join("");
+
+  return `<div class="variant">
+    <div class="vhead"><span class="vtag">C</span><span class="vname">Spec-sheet / man-page</span>
+      <span class="vwhy">Pure typography, zero chrome — kind index on the left, rules as a dense mono listing on the right. Prints well.</span></div>
+    <div class="card">
+      <h3>Kinds</h3><div class="desc">The taxonomy is built-in and fixed — edge rules below constrain which kinds a relationship may connect.</div>
+      <div class="sheet"><div class="idx">${idx}</div><div class="spec">${spec}</div></div>
+    </div>
+  </div>`;
+}
+
+/* ================= VARIANT D — graph minimap ================= */
+function variantD() {
+  return `<div class="variant">
+    <div class="vhead"><span class="vtag">D</span><span class="vname">Graph minimap</span>
+      <span class="vwhy">The taxonomy as an actual graph: kinds in layer columns, edges drawn per rel kind — makes direction + density intuitive.</span></div>
+    <div class="card">
+      <h3>Kinds</h3><div class="desc">The taxonomy is built-in and fixed — pick a relationship kind to draw its allowed edges.</div>
+      <div class="graphwrap">
+        <svg id="gmap" viewBox="0 0 760 560" width="100%"></svg>
+        <div class="gtabs" id="gtabs">${REL_ORDER.map((r, i) =>
+          `<button class="gtab${i === 0 ? " on" : ""}" data-rel="${r}">${r}<small>${REL_DESC[r].toLowerCase()}</small></button>`).join("")}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+const POS = (() => {
+  const cols = { infra: 90, L3: 280, L4: 470, L7: 650 };
+  const p = {};
+  LAYERS.forEach(l => {
+    const ks = KINDS.filter(k => KIND_LAYER[k] === l);
+    ks.forEach((k, i) => { p[k] = { x: cols[l], y: 60 + i * (460 / Math.max(1, ks.length - 1 || 1)) }; });
+  });
+  return p;
+})();
+function drawGraph(rel) {
+  const svg = document.getElementById("gmap");
+  const m = RULES[rel];
+  const self = s => s; // marker
+  let edges = "";
+  if (!m) {
+    // unconstrained: sparse illustrative dashed edges
+    const ks = KINDS;
+    for (let i = 0; i < 24; i++) {
+      const a = POS[ks[(i * 7) % ks.length]], b = POS[ks[(i * 7 + 5) % ks.length]];
+      edges += `<path class="edge any" d="M${a.x} ${a.y} Q ${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - 30} ${b.x} ${b.y}"/>`;
+    }
+  } else {
+    for (const [s, ts] of Object.entries(m)) {
+      for (const t of ts) {
+        const a = POS[s], b = POS[t];
+        if (s === t) {
+          edges += `<path class="edge" d="M${a.x + 4} ${a.y - 4} q 18 -14 0 -18 q -18 -4 -14 12"/>`;
+        } else {
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const bow = Math.max(-40, Math.min(40, dy * 0.12)) + (dx === 0 ? 26 : 0);
+          edges += `<path class="edge" d="M${a.x} ${a.y} Q ${(a.x + b.x) / 2 + bow} ${(a.y + b.y) / 2} ${b.x} ${b.y}"/>`;
+        }
+      }
+    }
+  }
+  const colhdr = LAYERS.map(l =>
+    `<text class="ncol" x="${POS[KINDS.find(k => KIND_LAYER[k] === l)].x}" y="30" text-anchor="middle">${l === "infra" ? "INFRA" : l}</text>`).join("");
+  const nodes = KINDS.map(k => {
+    const { x, y } = POS[k], c = KIND_COLOR[k] ?? "#71717a";
+    const lit = !m ? true : (m[k] || Object.values(m).some(ts => ts.includes(k)));
+    return `<g class="node" opacity="${lit ? 1 : .28}">
+      <circle cx="${x}" cy="${y}" r="4.5" fill="${c}"/>
+      <text class="nn" x="${x}" y="${y - 9}" text-anchor="middle" fill="${c}">${k}</text></g>`;
+  }).join("");
+  svg.innerHTML = colhdr + edges + nodes;
+}
+
+/* ---- assemble ---- */
+document.getElementById("app").innerHTML = variantA() + variantB() + variantC() + variantD();
+
+document.getElementById("mtabs").addEventListener("click", e => {
+  const b = e.target.closest(".mtab"); if (!b) return;
+  document.querySelectorAll(".mtab").forEach(x => x.classList.toggle("on", x === b));
+  drawMatrix(b.dataset.rel);
+});
+document.getElementById("gtabs").addEventListener("click", e => {
+  const b = e.target.closest(".gtab"); if (!b) return;
+  document.querySelectorAll(".gtab").forEach(x => x.classList.toggle("on", x === b));
+  drawGraph(b.dataset.rel);
+});
+drawMatrix("contains");
+drawGraph("contains");
+</script>
+</body>
+</html>

@@ -201,7 +201,10 @@ type AuditEvent struct {
 
 // ---- Validation ----
 
-var kindNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var (
+	kindNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	usernameRE = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
+)
 
 func ValidStatus(s string) bool {
 	switch s {
@@ -212,6 +215,8 @@ func ValidStatus(s string) bool {
 }
 
 func ValidKindName(s string) bool { return kindNameRE.MatchString(s) }
+
+func ValidUsername(s string) bool { return usernameRE.MatchString(s) }
 
 // ---- Errors ----
 

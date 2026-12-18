@@ -18,8 +18,9 @@ type ResourceFilter struct {
 	Status      string
 	Owner       string
 	Tag         string
-	Layer       string // OSI layer of the resource's kind
-	Query       string // FTS query
+	Layer       string   // OSI layer of the resource's kind
+	Query       string   // FTS query
+	IDs         []string // non-nil restricts results to this ID set (empty = no rows)
 	Cursor      string
 	Limit       int
 }
@@ -109,6 +110,17 @@ func (db *DB) ListResources(ctx context.Context, f ResourceFilter) (*Page[domain
 		where = append(where,
 			"kind IN (SELECT name FROM resource_kinds WHERE osi_layer = ?)")
 		args = append(args, f.Layer)
+	}
+	if f.IDs != nil {
+		if len(f.IDs) == 0 {
+			where = append(where, "1 = 0")
+		} else {
+			ph := strings.TrimSuffix(strings.Repeat("?,", len(f.IDs)), ",")
+			where = append(where, "id IN ("+ph+")")
+			for _, id := range f.IDs {
+				args = append(args, id)
+			}
+		}
 	}
 	if q := ftsQuery(f.Query); q != "" {
 		// FTS5 match on the external-content table joined by rowid.

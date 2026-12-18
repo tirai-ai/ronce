@@ -310,6 +310,7 @@ paths:
         - { name: tag, in: query, schema: { type: string } }
         - { name: layer, in: query, schema: { type: string, enum: [infra, L3, L4, L7] }, description: OSI layer of the resource's kind }
         - { name: q, in: query, schema: { type: string }, description: Full-text search }
+        - { name: attention, in: query, schema: { type: boolean }, description: Only resources flagged by /gaps (documentation gaps) }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 5000 } }
       responses:
