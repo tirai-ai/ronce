@@ -5,7 +5,6 @@ import { Search } from "lucide-react";
 import { KindBadge } from "@/components/badges";
 import {
   CommandDialog,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -13,8 +12,23 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { api, qs } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { NAV } from "@/lib/nav";
 import type { Page, Resource } from "@/lib/types";
+
+// ipOf surfaces the resource's address (ip_address/cidr/…) so IP matches are
+// inspectable in the result row, not just its hostname-style name.
+function ipOf(r: Resource): string | null {
+  const p = r.properties ?? {};
+  for (const k of ["ip_address", "ip", "address", "cidr"]) {
+    if (p[k] != null) return String(p[k]);
+  }
+  for (const v of Object.values(p)) {
+    const s = String(v);
+    if (/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(s)) return s;
+  }
+  return null;
+}
 
 export function CommandPalette({
   open,
@@ -24,6 +38,7 @@ export function CommandPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
+  const { data: me } = useMe();
   const [q, setQ] = useState("");
   const [dq, setDq] = useState("");
 
@@ -60,6 +75,7 @@ export function CommandPalette({
       title="Command center"
       description="Search resources or jump to a page"
       className="top-[15%] translate-y-0 sm:max-w-xl"
+      shouldFilter={false}
     >
       <CommandInput
         placeholder="Search resources…"
@@ -70,7 +86,7 @@ export function CommandPalette({
       <CommandList>
         {dq === "" ? (
           <CommandGroup heading="Jump to">
-            {NAV.map((n) => (
+            {NAV.filter((n) => !n.adminOnly || me?.user?.role === "admin").map((n) => (
               <CommandItem
                 key={n.to}
                 value={`nav:${n.to}`}
@@ -84,21 +100,31 @@ export function CommandPalette({
         ) : (
           <>
             <CommandGroup heading="Resources">
-              {results.map((r) => (
-                <CommandItem
-                  key={r.id}
-                  value={`res:${r.id}`}
-                  onSelect={select(() => navigate({ to: "/resources/$id", params: { id: r.id } }))}
-                >
-                  <span className="truncate font-medium">{r.name}</span>
-                  <KindBadge kind={r.kind} />
-                  <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
-                    {r.environment || r.status}
-                  </span>
-                </CommandItem>
-              ))}
-              {isFetching && results.length === 0 && (
+              {results.map((r) => {
+                const ip = ipOf(r);
+                return (
+                  <CommandItem
+                    key={r.id}
+                    value={`res:${r.id}`}
+                    onSelect={select(() =>
+                      navigate({ to: "/resources/$id", params: { id: r.id } }),
+                    )}
+                  >
+                    <span className="truncate font-medium">{r.name}</span>
+                    <KindBadge kind={r.kind} />
+                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                      {[ip, r.environment || r.status].filter(Boolean).join(" · ")}
+                    </span>
+                  </CommandItem>
+                );
+              })}
+              {isFetching && (
                 <div className="px-2 py-3 text-xs text-muted-foreground">Searching…</div>
+              )}
+              {!isFetching && results.length === 0 && (
+                <div className="px-2 py-3 text-xs text-muted-foreground">
+                  No resources match “{dq}”.
+                </div>
               )}
             </CommandGroup>
             <CommandGroup heading="Actions">
@@ -111,9 +137,6 @@ export function CommandPalette({
                 <CommandShortcut>↵</CommandShortcut>
               </CommandItem>
             </CommandGroup>
-            {!isFetching && results.length === 0 && (
-              <CommandEmpty>No resources match “{dq}”.</CommandEmpty>
-            )}
           </>
         )}
       </CommandList>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -78,9 +78,19 @@ export function ResourceDetailPage() {
   const { data: me } = useMe();
   const qc = useQueryClient();
   const canWrite = me?.user?.role === "admin" || me?.user?.role === "editor";
-  const [editOpen, setEditOpen] = useState(false);
-  const [relOpen, setRelOpen] = useState(false);
-  const [relPreset, setRelPreset] = useState("depends_on");
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/app/resources/$id" });
+
+  // Dialog state is URL-driven (?dialog=edit|rel&preset=<kind>) for shareable links.
+  const dialog = search.dialog ?? null;
+  const relPreset = search.preset ?? "depends_on";
+  const setDialog = (d: "edit" | "rel" | null, preset?: string) =>
+    navigate({
+      to: "/resources/$id",
+      params: { id },
+      search: { ...search, dialog: d ?? undefined, preset },
+      replace: true,
+    });
 
   const { data: resource } = useQuery({
     queryKey: ["resources", id],
@@ -228,7 +238,11 @@ export function ResourceDetailPage() {
           </Button>
           {canWrite && (
             <>
-              <EditResourceDialog resource={resource} open={editOpen} onOpenChange={setEditOpen} />
+              <EditResourceDialog
+                resource={resource}
+                open={dialog === "edit"}
+                onOpenChange={(o) => setDialog(o ? "edit" : null)}
+              />
               <RetireResourceButton resource={resource} />
             </>
           )}
@@ -252,12 +266,9 @@ export function ResourceDetailPage() {
                   : issue === "missing_backup_documentation"
                     ? {
                         label: "Add backup edge",
-                        onClick: () => {
-                          setRelPreset("backs_up_to");
-                          setRelOpen(true);
-                        },
+                        onClick: () => setDialog("rel", "backs_up_to"),
                       }
-                    : { label: "Edit resource", onClick: () => setEditOpen(true) };
+                    : { label: "Edit resource", onClick: () => setDialog("edit") };
               return (
                 <div key={issue} className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -303,11 +314,8 @@ export function ResourceDetailPage() {
               {canWrite && (
                 <AddRelationshipDialog
                   resource={resource}
-                  open={relOpen}
-                  onOpenChange={(o) => {
-                    setRelOpen(o);
-                    if (!o) setRelPreset("depends_on");
-                  }}
+                  open={dialog === "rel"}
+                  onOpenChange={(o) => setDialog(o ? "rel" : null, o ? search.preset : undefined)}
                   presetKind={relPreset}
                 />
               )}

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Copy, Download, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge } from "@/components/badges";
@@ -46,23 +46,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api, ApiError, qs } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import type {
-  APIToken,
-  AuditEvent,
-  CreatedToken,
-  GraphDocument,
-  ImportReport,
-  Kind,
-  Page,
-  User,
-} from "@/lib/types";
+import type { APIToken, CreatedToken, GraphDocument, ImportReport, Kind, User } from "@/lib/types";
 
 export function SettingsPage() {
   const { data: me } = useMe();
   const isAdmin = me?.user?.role === "admin";
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/app/settings" });
+  // users/tokens tabs only exist for admins — fall back to account otherwise.
+  const tab =
+    search.tab && (isAdmin || !["users", "tokens"].includes(search.tab)) ? search.tab : "account";
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-6 py-7">
@@ -73,7 +69,16 @@ export function SettingsPage() {
           <span className="font-mono">{me?.user?.role}</span>
         </p>
       </div>
-      <Tabs defaultValue="account">
+      <Tabs
+        value={tab}
+        onValueChange={(v) =>
+          navigate({
+            to: "/settings",
+            search: { ...search, tab: v === "account" ? undefined : (v as typeof search.tab) },
+            replace: true,
+          })
+        }
+      >
         <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent p-0 pb-2">
           <TabsTrigger value="account" className={tabTrigger}>
             Account
@@ -94,9 +99,11 @@ export function SettingsPage() {
           <TabsTrigger value="data" className={tabTrigger}>
             Import / export
           </TabsTrigger>
-          <TabsTrigger value="audit" className={tabTrigger}>
-            Audit log
-          </TabsTrigger>
+          {isAdmin && (
+            <TabsTrigger value="audit" className={tabTrigger}>
+              Audit log
+            </TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="account" className="pt-4">
           <AccountTab />
@@ -117,9 +124,11 @@ export function SettingsPage() {
         <TabsContent value="data" className="pt-4">
           <DataTab canWrite={isAdmin || me?.user?.role === "editor"} />
         </TabsContent>
-        <TabsContent value="audit" className="pt-4">
-          <AuditTab />
-        </TabsContent>
+        {isAdmin && (
+          <TabsContent value="audit" className="pt-4">
+            <AuditTab />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
@@ -918,119 +927,18 @@ function DataTab({ canWrite }: { canWrite?: boolean }) {
 }
 
 function AuditTab() {
-  const [action, setAction] = useState("");
-  const [entityType, setEntityType] = useState("");
-  const [entityId, setEntityId] = useState("");
-
-  const { data: events } = useQuery({
-    queryKey: ["audit", action, entityType, entityId],
-    queryFn: async () =>
-      (
-        await api.get<Page<AuditEvent>>(
-          "/audit-events" +
-            qs({ action, entity_type: entityType, entity_id: entityId, limit: 200 }),
-        )
-      ).data,
-  });
-
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Audit log</CardTitle>
         <CardDescription>
-          Append-only record of every mutation. Viewer role cannot read this (403) unless the actor
-          holds the audit scope.
+          Append-only record of every mutation — moved to its own page.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4 p-0">
-        <div className="flex gap-2 px-6">
-          <Input
-            className="w-44"
-            placeholder="Action (e.g. create)"
-            value={action}
-            onChange={(e) => setAction(e.target.value)}
-          />
-          <Select
-            value={entityType || "__all__"}
-            onValueChange={(v) => setEntityType(v === "__all__" ? "" : v)}
-          >
-            <SelectTrigger className="w-44">
-              <SelectValue placeholder="Entity type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All types</SelectItem>
-              {["resource", "relationship", "user", "api_token", "resource_kind", "graph"].map(
-                (t) => (
-                  <SelectItem key={t} value={t}>
-                    {t}
-                  </SelectItem>
-                ),
-              )}
-            </SelectContent>
-          </Select>
-          <Input
-            className="w-64"
-            placeholder="Entity ID"
-            value={entityId}
-            onChange={(e) => setEntityId(e.target.value)}
-          />
-        </div>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-40">Time</TableHead>
-              <TableHead className="w-36">Actor</TableHead>
-              <TableHead className="w-24">Action</TableHead>
-              <TableHead>Entity</TableHead>
-              <TableHead>Change</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {(events ?? []).map((e) => (
-              <TableRow key={e.id}>
-                <TableCell className="text-xs text-muted-foreground">
-                  {new Date(e.created_at).toLocaleString()}
-                </TableCell>
-                <TableCell className="text-sm">
-                  {e.actor_name}
-                  <span className="ml-1 text-xs text-muted-foreground">({e.actor_type})</span>
-                </TableCell>
-                <TableCell>
-                  <Badge variant="outline" className="font-mono text-xs">
-                    {e.action}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-sm">
-                  {e.entity_type}
-                  {" · "}
-                  {e.entity_type === "resource" && e.entity_id !== "-" ? (
-                    <Link
-                      to="/resources/$id"
-                      params={{ id: e.entity_id }}
-                      className="font-mono text-xs hover:underline"
-                    >
-                      {e.entity_id.slice(0, 8)}…
-                    </Link>
-                  ) : (
-                    <span className="font-mono text-xs">
-                      {e.entity_id === "-" ? "-" : e.entity_id.slice(0, 8) + "…"}
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell className="max-w-96 truncate font-mono text-xs text-muted-foreground">
-                  {e.after ? JSON.stringify(e.after).slice(0, 120) : ""}
-                </TableCell>
-              </TableRow>
-            ))}
-            {(events ?? []).length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
-                  No events.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
+      <CardContent className="p-6">
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/audit">Open audit log</Link>
+        </Button>
       </CardContent>
     </Card>
   );

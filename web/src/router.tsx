@@ -64,6 +64,22 @@ const topologySearch = v.object({
   drill: optEnum(OSI_LAYERS),
 });
 
+const auditSearch = v.object({
+  action: v.optional(v.string()),
+  entity_type: v.optional(v.string()),
+  since: v.optional(v.string()),
+  until: v.optional(v.string()),
+});
+
+const settingsSearch = v.object({
+  tab: optEnum(["account", "users", "tokens", "kinds", "data", "audit"] as const),
+});
+
+const resourceDetailSearch = v.object({
+  dialog: optEnum(["edit", "rel"] as const),
+  preset: v.optional(v.string()),
+});
+
 const impactSearch = v.object({
   resource: v.optional(v.string()),
   depth: v.optional(
@@ -136,6 +152,7 @@ export function buildRouter(queryClient: QueryClient) {
   const resourceRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/resources/$id",
+    validateSearch: (search) => v.parse(resourceDetailSearch, search),
     component: lazyRouteComponent(() => import("@/pages/resource-detail"), "ResourceDetailPage"),
   });
   const topologyRoute = createRoute({
@@ -150,9 +167,16 @@ export function buildRouter(queryClient: QueryClient) {
     validateSearch: (search) => v.parse(impactSearch, search),
     component: lazyRouteComponent(() => import("@/pages/impact"), "ImpactPage"),
   });
+  const auditRoute = createRoute({
+    getParentRoute: () => appRoute,
+    path: "/audit",
+    validateSearch: (search) => v.parse(auditSearch, search),
+    component: lazyRouteComponent(() => import("@/pages/audit"), "AuditPage"),
+  });
   const settingsRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/settings",
+    validateSearch: (search) => v.parse(settingsSearch, search),
     component: lazyRouteComponent(() => import("@/pages/settings"), "SettingsPage"),
   });
 
@@ -165,6 +189,7 @@ export function buildRouter(queryClient: QueryClient) {
       resourceRoute,
       topologyRoute,
       impactRoute,
+      auditRoute,
       settingsRoute,
     ]),
   ]);

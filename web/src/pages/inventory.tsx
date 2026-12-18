@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Plus, Search } from "lucide-react";
@@ -46,7 +46,8 @@ export function InventoryPage() {
   const { data: me } = useMe();
   const canWrite = me?.user?.role === "admin" || me?.user?.role === "editor";
 
-  const [q, setQ] = useState(search.q ?? "");
+  const q = search.q ?? "";
+  const [qDraft, setQDraft] = useState(q);
   const layer = search.layer ?? "";
   const filters = {
     kind: search.kind ?? "",
@@ -63,6 +64,15 @@ export function InventoryPage() {
       replace: true,
     });
   };
+
+  // q lives in the URL but typing shouldn't navigate per keystroke.
+  useEffect(() => setQDraft(q), [q]);
+  useEffect(() => {
+    if (qDraft === q) return;
+    const t = setTimeout(() => setFilter("q", qDraft), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qDraft, q]);
 
   const { data: kinds } = useQuery({
     queryKey: ["resource-kinds"],
@@ -105,12 +115,12 @@ export function InventoryPage() {
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2.5">
         <div className="relative min-w-56 flex-1">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-2 size-4 text-muted-foreground" />
           <Input
-            className="border-transparent bg-muted/60 pl-9 focus-visible:border-ring"
+            className="h-8 border-transparent bg-muted/60 pl-9 text-xs focus-visible:border-ring"
             placeholder="Search name, owner, tags..."
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
+            value={qDraft}
+            onChange={(e) => setQDraft(e.target.value)}
           />
         </div>
         <SelectFilter

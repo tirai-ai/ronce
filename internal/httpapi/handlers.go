@@ -284,6 +284,8 @@ func (s *Server) auditEvents(w http.ResponseWriter, r *http.Request) {
 		EntityID:   r.URL.Query().Get("entity_id"),
 		ActorID:    r.URL.Query().Get("actor_id"),
 		Action:     r.URL.Query().Get("action"),
+		Since:      r.URL.Query().Get("since"),
+		Until:      r.URL.Query().Get("until"),
 		Cursor:     r.URL.Query().Get("cursor"),
 		Limit:      queryInt(r, "limit", 100),
 	}

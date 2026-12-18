@@ -119,6 +119,8 @@ type AuditFilter struct {
 	EntityID   string
 	ActorID    string
 	Action     string
+	Since      string
+	Until      string
 	Cursor     string
 	Limit      int
 }
@@ -145,6 +147,14 @@ func (db *DB) ListAuditEvents(ctx context.Context, f AuditFilter) (*Page[domain.
 	if f.Action != "" {
 		where = append(where, "action = ?")
 		args = append(args, f.Action)
+	}
+	if f.Since != "" {
+		where = append(where, "created_at >= ?")
+		args = append(args, f.Since)
+	}
+	if f.Until != "" {
+		where = append(where, "created_at <= ?")
+		args = append(args, f.Until)
 	}
 	// newest first; cursor walks backwards
 	if f.Cursor != "" {

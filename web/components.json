@@ -17,8 +17,5 @@
     "ui": "@/components/ui",
     "lib": "@/lib",
     "hooks": "@/hooks"
-  },
-  "registries": {
-    "@ndeko": "https://ui.ndekocode.dev/r/{name}.json"
   }
 }

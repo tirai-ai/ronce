@@ -33,6 +33,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [cmdOpen, setCmdOpen] = useState(false);
+  const nav = NAV.filter((n) => !n.adminOnly || me?.user?.role === "admin");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -65,7 +66,7 @@ export function AppShell() {
           <span className="text-[15px] font-semibold tracking-tight">ronce</span>
         </Link>
         <nav className="flex flex-1 items-center gap-1 overflow-x-auto">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <Link
               key={n.to}
               to={n.to}
@@ -126,7 +127,7 @@ export function AppShell() {
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto p-3">
-          {NAV.map((n) => {
+          {nav.map((n) => {
             const active = isActive(n.to, n.exact);
             return (
               <Link

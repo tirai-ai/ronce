@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -338,6 +338,7 @@ export function TopologyPage() {
             visible={visible}
             drill={drill}
             onDrill={setDrill}
+            onSelectNode={(id) => update({ sel: id ?? undefined })}
           />
         </ReactFlowProvider>
       )}
@@ -430,6 +431,7 @@ function FlowCanvas({
   visible,
   drill,
   onDrill,
+  onSelectNode,
 }: {
   topology: TopologyResult;
   view: "flow" | "layers";
@@ -437,20 +439,31 @@ function FlowCanvas({
   visible: Set<OSILayer>;
   drill: OSILayer | null;
   onDrill: (l: OSILayer | null) => void;
+  onSelectNode: (id: string | null) => void;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const [selected, setSelected] = useState<string | null>(null);
 
+  // Selection is URL-driven (?sel=): node clicks write the param.
   const selParam = useSearch({ from: "/app/topology", select: (s) => s.sel });
-  const appliedSel = useRef<string | null>(null);
+  const selected = selParam ?? null;
   const rf = useReactFlow();
+
+  // Reflect ?sel= onto node.selected without touching layout.
   useEffect(() => {
-    if (!selParam || selParam === appliedSel.current) return;
-    if (!nodes.some((n) => n.id === selParam)) return;
-    appliedSel.current = selParam;
-    setSelected(selParam);
-    setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === selParam })));
+    setNodes((ns) =>
+      ns.every((n) => Boolean(n.selected) === (n.id === selParam))
+        ? ns
+        : ns.map((n) => ({ ...n, selected: n.id === selParam })),
+    );
+  }, [nodes, selParam, setNodes]);
+
+  // Zoom to ?sel= only on first application (e.g. arriving from resource
+  // detail) — later clicks shouldn't yank the viewport.
+  const didZoom = useRef(false);
+  useEffect(() => {
+    if (!selParam || didZoom.current || !nodes.some((n) => n.id === selParam)) return;
+    didZoom.current = true;
     let tries = 0;
     let t: ReturnType<typeof setTimeout>;
     const zoom = () => {
@@ -467,7 +480,7 @@ function FlowCanvas({
     };
     t = setTimeout(zoom, 100);
     return () => clearTimeout(t);
-  }, [selParam, nodes, topology, rf]);
+  }, [selParam, nodes, rf]);
 
   useEffect(() => {
     let alive = true;
@@ -475,7 +488,6 @@ function FlowCanvas({
       id: n.id,
       type: "resource",
       position: { x: 0, y: 0 },
-      selected: n.id === selParam,
       data: { label: n.name, kind: n.kind, status: n.status, meta: n.environment },
     }));
     const ids = new Set(ns.map((n) => n.id));
@@ -509,12 +521,12 @@ function FlowCanvas({
     return () => {
       alive = false;
     };
-  }, [topology, view, kindLayer, visible, drill, selParam, setNodes, setEdges]);
+  }, [topology, view, kindLayer, visible, drill, setNodes, setEdges]);
 
   const onNodeClick = useCallback(
     (_: unknown, node: Node) => {
       if (node.type === "resource") {
-        setSelected(node.id);
+        onSelectNode(node.id);
       } else if (
         view === "layers" &&
         node.type === "layerGroup" &&
@@ -524,7 +536,7 @@ function FlowCanvas({
         onDrill(node.data.layer as OSILayer);
       }
     },
-    [onDrill, view],
+    [onDrill, onSelectNode, view],
   );
 
   // Populated bands drive the drill breadcrumb's prev/next targets.
@@ -564,7 +576,7 @@ function FlowCanvas({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={onNodeClick}
-        onPaneClick={() => setSelected(null)}
+        onPaneClick={() => onSelectNode(null)}
         fitView
         proOptions={{ hideAttribution: true }}
       >
