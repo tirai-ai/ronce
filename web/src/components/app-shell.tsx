@@ -68,6 +68,12 @@ export function AppShell() {
     staleTime: 30_000,
   });
 
+  const { data: version } = useQuery({
+    queryKey: ["version"],
+    queryFn: async () => (await api.get<{ version: string }>("/version")).version,
+    staleTime: Infinity,
+  });
+
   const isActive = (to: string, exact?: boolean) =>
     exact
       ? pathname === to
@@ -142,9 +148,11 @@ export function AppShell() {
           </Link>
           {!collapsed && (
             <div className="flex items-center gap-1">
-              <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                v0.1
-              </span>
+              {version && (
+                <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  v{version}
+                </span>
+              )}
               <Button
                 variant="ghost"
                 size="icon"
