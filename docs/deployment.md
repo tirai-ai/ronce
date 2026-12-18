@@ -102,7 +102,7 @@ runs are covered by `go test ./internal/service` (`TestBackupRestore`).
 
 ## Images
 
-- Built by `.github/workflows/docker.yml` and pushed to GHCR:
+- Published on version tags by `.github/workflows/docker.yml` to GHCR:
   `ghcr.io/tirai-ai/ronce-api`, `-web` and `-cli`. `docker compose pull`
   fetches them; `docker compose build` still works for local builds.
 - Multi-stage builds, digest-pinned bases, non-root (UID 10001 api /
@@ -112,3 +112,18 @@ runs are covered by `go test ./internal/service` (`TestBackupRestore`).
   operator inspection; no compilers or extra network tools.
 - Published for linux/amd64 + linux/arm64 with matching `api`/`web`
   tags, provenance and SBOM attestations.
+
+## Releasing
+
+Releases are tag-driven. Push a semver tag and CI does the rest:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+- `docker.yml` publishes `ghcr.io/tirai-ai/ronce-{api,web,cli}` tagged
+  `0.2.0`, `0.2`, `0` and `latest` (multi-arch, with attestations).
+- `release.yml` runs GoReleaser — a GitHub release with CLI binaries,
+  checksums and SBOMs.
+
+Pin matching `api`/`web` image tags when deploying (see Upgrades).

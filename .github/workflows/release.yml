@@ -1,0 +1,34 @@
+# Tag-driven release: pushing v* runs GoReleaser, which publishes a
+# GitHub release with the ronce CLI binaries (linux/darwin/windows,
+# amd64/arm64), checksums and SBOMs per .goreleaser.yaml. Container
+# images are published by docker.yml on the same tag.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create GitHub releases
+
+jobs:
+  goreleaser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # changelog generation needs full history
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      # .goreleaser.yaml `sboms` pipe shells out to `syft`.
+      - uses: anchore/sbom-action/download-syft@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
+        with:
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
