@@ -4,6 +4,8 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
+import { pairsToProps, PropertiesEditor, type PropPair } from "@/components/properties-editor";
+import { TagsEditor } from "@/components/tags-editor";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,7 +35,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -251,8 +252,8 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
     status: "active",
     owner: "",
     description: "",
-    tags: "",
-    properties: "{}",
+    tags: [] as string[],
+    properties: [] as PropPair[],
   });
 
   const create = useMutation({
@@ -267,15 +268,6 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
   });
 
   const submit = () => {
-    let properties: Record<string, unknown>;
-    try {
-      const p = JSON.parse(form.properties || "{}");
-      if (typeof p !== "object" || p === null || Array.isArray(p)) throw new Error();
-      properties = p as Record<string, unknown>;
-    } catch {
-      toast.error("properties must be a JSON object");
-      return;
-    }
     create.mutate({
       kind: form.kind,
       name: form.name,
@@ -283,13 +275,8 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
       status: form.status,
       owner: form.owner || undefined,
       description: form.description || undefined,
-      tags: form.tags
-        ? form.tags
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean)
-        : undefined,
-      properties,
+      tags: form.tags.length > 0 ? form.tags : undefined,
+      properties: pairsToProps(form.properties),
     });
   };
 
@@ -372,10 +359,10 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Tags (comma-separated)</Label>
-            <Input
-              value={form.tags}
-              onChange={(e) => setForm({ ...form, tags: e.target.value })}
+            <Label>Tags</Label>
+            <TagsEditor
+              tags={form.tags}
+              onChange={(tags) => setForm({ ...form, tags })}
               placeholder="git, critical"
             />
           </div>
@@ -387,13 +374,10 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
             />
           </div>
           <div className="col-span-2 space-y-1.5">
-            <Label>Properties (JSON object — no secrets)</Label>
-            <Textarea
-              className="font-mono text-xs"
-              rows={4}
-              value={form.properties}
-              onChange={(e) => setForm({ ...form, properties: e.target.value })}
-              placeholder='{"private_ips": ["10.0.1.10"], "vcpu": 4}'
+            <Label>Properties (no secrets)</Label>
+            <PropertiesEditor
+              pairs={form.properties}
+              onChange={(properties) => setForm({ ...form, properties })}
             />
           </div>
         </div>

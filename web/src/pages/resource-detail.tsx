@@ -1,9 +1,16 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, ChevronDown, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
+import { TagsEditor } from "@/components/tags-editor";
+import {
+  PropertiesEditor,
+  pairsToProps,
+  propsToPairs,
+  type PropPair,
+} from "@/components/properties-editor";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,16 +43,35 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import type { AuditEvent, Kind, NeighborResult, Page, Relationship, Resource } from "@/lib/types";
+import { ENVS, STATUSES } from "@/lib/types";
+import type {
+  AuditEvent,
+  DocumentationGap,
+  Kind,
+  NeighborResult,
+  Page,
+  Relationship,
+  Resource,
+} from "@/lib/types";
+
+const gapHints: Record<string, string> = {
+  missing_owner: "No owner recorded for this resource.",
+  unknown_status: "Status is unknown — set the real state.",
+  missing_backup_documentation: "No backs_up_to edge — document the backup target.",
+  stale_verification: "Verification is missing or older than 90 days.",
+};
 
 export function ResourceDetailPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { data: me } = useMe();
+  const qc = useQueryClient();
   const canWrite = me?.user?.role === "admin" || me?.user?.role === "editor";
+  const [editOpen, setEditOpen] = useState(false);
+  const [relOpen, setRelOpen] = useState(false);
+  const [relPreset, setRelPreset] = useState("depends_on");
 
   const { data: resource } = useQuery({
     queryKey: ["resources", id],
@@ -64,6 +90,26 @@ export function ResourceDetailPage() {
           "/audit-events" + qs({ entity_type: "resource", entity_id: id, limit: 50 }),
         )
       ).data,
+  });
+
+  const { data: gaps } = useQuery({
+    queryKey: ["gaps"],
+    queryFn: async () => (await api.get<{ data: DocumentationGap[] }>("/gaps")).data,
+  });
+  const gap = (gaps ?? []).find((g) => g.resource.id === id);
+
+  const verify = useMutation({
+    mutationFn: () =>
+      api.patch(
+        `/resources/${id}`,
+        { verified_at: new Date().toISOString() },
+        resource?.version ?? 0,
+      ),
+    onSuccess: () => {
+      toast.success("marked verified");
+      for (const k of ["resources", "gaps", "dashboard"]) qc.invalidateQueries({ queryKey: [k] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "verify failed"),
   });
 
   const names = new Map<string, Resource>();
@@ -152,12 +198,66 @@ export function ResourceDetailPage() {
           </Button>
           {canWrite && (
             <>
-              <EditResourceDialog resource={resource} />
+              <EditResourceDialog resource={resource} open={editOpen} onOpenChange={setEditOpen} />
               <RetireResourceButton resource={resource} />
             </>
           )}
         </div>
       </div>
+
+      {/* Documentation gaps */}
+      {gap && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-5 py-4">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="size-4 text-amber-500" />
+            <h2 className="text-sm font-semibold text-amber-600 dark:text-amber-400">
+              Documentation gaps
+            </h2>
+          </div>
+          <div className="mt-3 space-y-2">
+            {gap.issues.map((issue) => {
+              const action =
+                issue === "stale_verification"
+                  ? { label: "Mark verified", onClick: () => verify.mutate() }
+                  : issue === "missing_backup_documentation"
+                    ? {
+                        label: "Add backup edge",
+                        onClick: () => {
+                          setRelPreset("backs_up_to");
+                          setRelOpen(true);
+                        },
+                      }
+                    : { label: "Edit resource", onClick: () => setEditOpen(true) };
+              return (
+                <div key={issue} className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Badge
+                      variant="outline"
+                      className="shrink-0 rounded-md border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                    >
+                      {issue.replaceAll("_", " ")}
+                    </Badge>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {gapHints[issue]}
+                    </span>
+                  </div>
+                  {canWrite && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0"
+                      onClick={action.onClick}
+                      disabled={verify.isPending}
+                    >
+                      {action.label}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 2-column content */}
       <div className="grid gap-6 lg:grid-cols-5">
@@ -170,7 +270,17 @@ export function ResourceDetailPage() {
                   Directed edges: source → kind → target
                 </CardDescription>
               </div>
-              {canWrite && <AddRelationshipDialog resourceId={resource.id} />}
+              {canWrite && (
+                <AddRelationshipDialog
+                  resource={resource}
+                  open={relOpen}
+                  onOpenChange={(o) => {
+                    setRelOpen(o);
+                    if (!o) setRelPreset("depends_on");
+                  }}
+                  presetKind={relPreset}
+                />
+              )}
             </CardHeader>
             <CardContent className="space-y-2 p-5">
               {(neighbors?.edges ?? []).map((e) => (
@@ -305,14 +415,28 @@ function RelRow({
   );
 }
 
-function AddRelationshipDialog({ resourceId }: { resourceId: string }) {
+function AddRelationshipDialog({
+  resource,
+  open,
+  onOpenChange,
+  presetKind = "depends_on",
+}: {
+  resource: Resource;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  presetKind?: string;
+}) {
+  const resourceId = resource.id;
+  const searchRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [direction, setDirection] = useState<"out" | "in">("out");
-  const [kind, setKind] = useState("depends_on");
+  const [kind, setKind] = useState(presetKind);
+  useEffect(() => {
+    if (open) setKind(presetKind);
+  }, [open, presetKind]);
   const [otherQuery, setOtherQuery] = useState("");
   const [other, setOther] = useState<Resource | null>(null);
-  const [properties, setProperties] = useState("{}");
+  const [properties, setProperties] = useState<PropPair[]>([]);
 
   const { data: relKinds } = useQuery({
     queryKey: ["relationship-kinds"],
@@ -326,38 +450,63 @@ function AddRelationshipDialog({ resourceId }: { resourceId: string }) {
     enabled: open,
   });
 
-  let props: Record<string, unknown> = {};
-  let propsError = false;
-  try {
-    const p = JSON.parse(properties || "{}");
-    if (typeof p === "object" && p !== null && !Array.isArray(p))
-      props = p as Record<string, unknown>;
-    else propsError = true;
-  } catch {
-    propsError = true;
-  }
-
   const create = useMutation({
-    mutationFn: () =>
-      api.post("/relationships", {
+    mutationFn: () => {
+      const props = pairsToProps(properties);
+      return api.post("/relationships", {
         source_id: direction === "out" ? resourceId : other!.id,
         target_id: direction === "out" ? other!.id : resourceId,
         kind,
         ...(Object.keys(props).length > 0 ? { properties: props } : {}),
-      }),
+      });
+    },
     onSuccess: () => {
       toast.success("relationship created");
       qc.invalidateQueries({ queryKey: ["neighbors", resourceId] });
-      setOpen(false);
+      qc.invalidateQueries({ queryKey: ["gaps"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      onOpenChange(false);
       setOther(null);
       setOtherQuery("");
-      setProperties("{}");
+      setProperties([]);
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "create failed"),
   });
 
+  const selfCard = (
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/[0.07] px-3 py-2.5">
+      <span className="shrink-0">
+        <KindBadge kind={resource.kind} />
+      </span>
+      <span className="truncate text-sm font-semibold">{resource.name}</span>
+    </div>
+  );
+
+  const otherSlot = other ? (
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+      <span className="shrink-0">
+        <KindBadge kind={other.kind} />
+      </span>
+      <span className="truncate text-sm font-semibold">{other.name}</span>
+      <button
+        className="ml-auto shrink-0 text-muted-foreground transition hover:text-foreground"
+        aria-label="Change resource"
+        onClick={() => setOther(null)}
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
+  ) : (
+    <button
+      className="flex min-w-0 items-center justify-center rounded-xl border border-dashed border-border px-3 py-2.5 text-sm text-muted-foreground transition hover:border-indigo-500/50 hover:text-foreground"
+      onClick={() => searchRef.current?.focus()}
+    >
+      <span className="truncate">pick a resource…</span>
+    </button>
+  );
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" className="gap-1.5">
           <Plus className="size-3.5" /> Add
@@ -367,88 +516,84 @@ function AddRelationshipDialog({ resourceId }: { resourceId: string }) {
         <DialogHeader>
           <DialogTitle>Add relationship</DialogTitle>
           <DialogDescription>
-            contains edges are rejected if they would create a cycle; self-edges are not allowed for
-            built-in kinds.
+            Build the edge, then pick the other side. contains edges that would create a cycle are
+            rejected; self-edges are not allowed for built-in kinds.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="flex gap-2">
-            <Select value={direction} onValueChange={(v) => setDirection(v as "out" | "in")}>
-              <SelectTrigger className="w-44">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="out">this → other</SelectItem>
-                <SelectItem value="in">other → this</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={kind} onValueChange={setKind}>
-              <SelectTrigger className="w-48">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(relKinds ?? []).map((k) => (
-                  <SelectItem key={k.name} value={k.name}>
-                    {k.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Other resource</Label>
-            {other ? (
-              <div className="flex items-center gap-2">
-                <KindBadge kind={other.kind} />
-                <span className="text-sm font-medium">{other.name}</span>
-                <Button variant="ghost" size="sm" onClick={() => setOther(null)}>
-                  change
-                </Button>
-              </div>
-            ) : (
-              <>
-                <Input
-                  placeholder="Search by name…"
-                  value={otherQuery}
-                  onChange={(e) => setOtherQuery(e.target.value)}
-                />
-                <div className="max-h-40 overflow-auto rounded-md border border-border">
-                  {(candidates ?? [])
-                    .filter((c) => c.id !== resourceId)
-                    .map((c) => (
-                      <button
-                        key={c.id}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
-                        onClick={() => setOther(c)}
-                      >
-                        <KindBadge kind={c.kind} />
-                        <span>{c.name}</span>
-                      </button>
+          {/* Edge sentence: this ↓ kind ↓ other (flip swaps direction) */}
+          <div className="flex flex-col">
+            {direction === "out" ? selfCard : otherSlot}
+            <div className="relative h-16 w-full">
+              <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border" />
+              <ChevronDown className="absolute bottom-0 left-1/2 size-3.5 -translate-x-1/2 translate-y-1/2 text-muted-foreground" />
+              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+                <Select value={kind} onValueChange={setKind}>
+                  <SelectTrigger
+                    size="sm"
+                    style={{ backgroundColor: "var(--card)" }}
+                    className="relative w-auto max-w-36 gap-1.5 rounded-full border-indigo-500/40 px-3 font-mono text-[11px] text-indigo-500 shadow-none hover:border-indigo-500/60 [&_svg]:size-3"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(relKinds ?? []).map((k) => (
+                      <SelectItem key={k.name} value={k.name}>
+                        {k.name}
+                      </SelectItem>
                     ))}
-                </div>
-              </>
-            )}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="absolute top-1/2 right-0 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                title="Flip direction"
+                onClick={() => setDirection((d) => (d === "out" ? "in" : "out"))}
+              >
+                <ArrowUpDown className="size-3.5" />
+              </Button>
+            </div>
+            {direction === "out" ? otherSlot : selfCard}
           </div>
+
+          {!other && (
+            <div className="space-y-1.5">
+              <Input
+                ref={searchRef}
+                placeholder="Search by name…"
+                value={otherQuery}
+                onChange={(e) => setOtherQuery(e.target.value)}
+              />
+              <div className="max-h-40 overflow-auto rounded-md border border-border">
+                {(candidates ?? [])
+                  .filter((c) => c.id !== resourceId)
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                      onClick={() => setOther(c)}
+                    >
+                      <KindBadge kind={c.kind} />
+                      <span>{c.name}</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5">
-            <Label>Properties (JSON object, optional)</Label>
-            <Textarea
-              rows={3}
-              className="font-mono text-xs"
-              value={properties}
-              onChange={(e) => setProperties(e.target.value)}
-            />
-            {propsError && <p className="text-xs text-destructive">must be a JSON object</p>}
+            <Label>Properties (optional)</Label>
+            <PropertiesEditor pairs={properties} onChange={setProperties} />
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button
-            disabled={!other || propsError || create.isPending}
-            onClick={() => create.mutate()}
-          >
-            Create
+          <Button disabled={!other || create.isPending} onClick={() => create.mutate()}>
+            Create edge
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -456,9 +601,16 @@ function AddRelationshipDialog({ resourceId }: { resourceId: string }) {
   );
 }
 
-function EditResourceDialog({ resource }: { resource: Resource }) {
+function EditResourceDialog({
+  resource,
+  open,
+  onOpenChange,
+}: {
+  resource: Resource;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     name: resource.name,
     environment: resource.environment,
@@ -466,8 +618,8 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
     owner: resource.owner,
     criticality: resource.criticality,
     description: resource.description,
-    tags: (resource.tags ?? []).join(", "),
-    properties: JSON.stringify(resource.properties ?? {}, null, 2),
+    tags: resource.tags ?? ([] as string[]),
+    properties: propsToPairs(resource.properties),
   });
 
   const save = useMutation({
@@ -477,7 +629,9 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
       toast.success("resource updated");
       qc.invalidateQueries({ queryKey: ["resources", resource.id] });
       qc.invalidateQueries({ queryKey: ["resources"] });
-      setOpen(false);
+      qc.invalidateQueries({ queryKey: ["gaps"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      onOpenChange(false);
     },
     onError: (e) =>
       toast.error(
@@ -490,15 +644,6 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
   });
 
   const submit = () => {
-    let parsed: Record<string, unknown>;
-    try {
-      const p = JSON.parse(form.properties || "{}");
-      if (typeof p !== "object" || p === null || Array.isArray(p)) throw new Error();
-      parsed = p as Record<string, unknown>;
-    } catch {
-      toast.error("properties must be a JSON object");
-      return;
-    }
     save.mutate({
       name: form.name,
       environment: form.environment || undefined,
@@ -506,18 +651,13 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
       owner: form.owner || undefined,
       criticality: form.criticality || undefined,
       description: form.description || undefined,
-      tags: form.tags
-        ? form.tags
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean)
-        : [],
-      properties: parsed,
+      tags: form.tags,
+      properties: pairsToProps(form.properties),
     });
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="gap-1.5">
           <Pencil className="size-3.5" /> Edit
@@ -542,7 +682,7 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {["planned", "active", "retired", "unknown"].map((s) => (
+                {STATUSES.map((s) => (
                   <SelectItem key={s} value={s}>
                     {s}
                   </SelectItem>
@@ -552,10 +692,25 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
           </div>
           <div className="space-y-1.5">
             <Label>Environment</Label>
-            <Input
-              value={form.environment}
-              onChange={(e) => setForm({ ...form, environment: e.target.value })}
-            />
+            <Select
+              value={form.environment || "__none__"}
+              onValueChange={(v) => setForm({ ...form, environment: v === "__none__" ? "" : v })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="—" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">—</SelectItem>
+                {ENVS.map((e) => (
+                  <SelectItem key={e} value={e}>
+                    {e}
+                  </SelectItem>
+                ))}
+                {form.environment && !(ENVS as readonly string[]).includes(form.environment) && (
+                  <SelectItem value={form.environment}>{form.environment}</SelectItem>
+                )}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label>Owner</Label>
@@ -566,14 +721,40 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
           </div>
           <div className="space-y-1.5">
             <Label>Criticality</Label>
-            <Input
-              value={form.criticality}
-              onChange={(e) => setForm({ ...form, criticality: e.target.value })}
-            />
+            <Select
+              value={form.criticality || "__none__"}
+              onValueChange={(v) => setForm({ ...form, criticality: v === "__none__" ? "" : v })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="—" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">—</SelectItem>
+                {(
+                  [
+                    ["low", "bg-emerald-500"],
+                    ["medium", "bg-amber-400"],
+                    ["high", "bg-orange-500"],
+                    ["critical", "bg-red-500"],
+                  ] as const
+                ).map(([c, dot]) => (
+                  <SelectItem key={c} value={c}>
+                    <span className="flex items-center gap-2">
+                      <span className={cn("size-2 rounded-full", dot)} />
+                      {c}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label>Tags</Label>
-            <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
+            <TagsEditor
+              tags={form.tags}
+              onChange={(tags) => setForm({ ...form, tags })}
+              placeholder="git, critical"
+            />
           </div>
           <div className="col-span-2 space-y-1.5">
             <Label>Description</Label>
@@ -583,17 +764,15 @@ function EditResourceDialog({ resource }: { resource: Resource }) {
             />
           </div>
           <div className="col-span-2 space-y-1.5">
-            <Label>Properties (JSON)</Label>
-            <Textarea
-              rows={6}
-              className="font-mono text-xs"
-              value={form.properties}
-              onChange={(e) => setForm({ ...form, properties: e.target.value })}
+            <Label>Properties</Label>
+            <PropertiesEditor
+              pairs={form.properties}
+              onChange={(properties) => setForm({ ...form, properties })}
             />
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button onClick={submit} disabled={save.isPending}>

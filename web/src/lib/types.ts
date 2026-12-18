@@ -33,7 +33,17 @@ export type OSILayer = "infra" | "L3" | "L4" | "L7";
 export const OSI_LAYERS: OSILayer[] = ["infra", "L3", "L4", "L7"];
 
 export const STATUSES = ["planned", "active", "retired", "unknown"] as const;
-export const ENVS = ["production", "staging", "development"] as const;
+export const ENVS = [
+  "production",
+  "pre-production",
+  "staging",
+  "uat",
+  "qa",
+  "testing",
+  "development",
+  "sandbox",
+  "disaster-recovery",
+] as const;
 
 export interface Kind {
   id: string;
