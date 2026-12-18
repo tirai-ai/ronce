@@ -33,7 +33,7 @@ checksum:
   name_template: "checksums.txt"
 
 sboms:
-  - artifacts: [archive]
+  - artifacts: archive
 
 changelog:
   sort: asc
