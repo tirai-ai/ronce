@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -12,6 +12,7 @@ import {
   ReactFlowProvider,
   useEdgesState,
   useNodesState,
+  useReactFlow,
   type Edge,
   type Node,
   type NodeProps,
@@ -27,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, qs } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
+  layerTone,
   OSI_LAYERS,
   type Kind,
   type OSILayer,
@@ -80,33 +82,6 @@ function ResourceNode({ data, selected }: NodeProps<RNode>) {
     </div>
   );
 }
-
-const layerTone: Record<OSILayer, { card: string; text: string; dot: string; stripe: string }> = {
-  L7: {
-    card: "border-indigo-500/50 bg-indigo-500/[0.07]",
-    text: "text-indigo-400",
-    dot: "bg-indigo-500",
-    stripe: "border-l-indigo-500",
-  },
-  L4: {
-    card: "border-cyan-500/50 bg-cyan-500/[0.07]",
-    text: "text-cyan-400",
-    dot: "bg-cyan-500",
-    stripe: "border-l-cyan-500",
-  },
-  L3: {
-    card: "border-emerald-500/50 bg-emerald-500/[0.07]",
-    text: "text-emerald-400",
-    dot: "bg-emerald-500",
-    stripe: "border-l-emerald-500",
-  },
-  infra: {
-    card: "border-amber-500/50 bg-amber-500/[0.07]",
-    text: "text-amber-400",
-    dot: "bg-amber-500",
-    stripe: "border-l-amber-500",
-  },
-};
 
 // LayerGroupNode renders a tinted card behind each OSI band; children
 // carry parentId + extent:"parent" so they stay contained.
@@ -467,12 +442,40 @@ function FlowCanvas({
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selected, setSelected] = useState<string | null>(null);
 
+  const selParam = useSearch({ from: "/app/topology", select: (s) => s.sel });
+  const appliedSel = useRef<string | null>(null);
+  const rf = useReactFlow();
+  useEffect(() => {
+    if (!selParam || selParam === appliedSel.current) return;
+    if (!nodes.some((n) => n.id === selParam)) return;
+    appliedSel.current = selParam;
+    setSelected(selParam);
+    setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === selParam })));
+    let tries = 0;
+    let t: ReturnType<typeof setTimeout>;
+    const zoom = () => {
+      const n = rf.getNode(selParam);
+      if (n?.measured?.width) {
+        t = setTimeout(
+          () =>
+            rf.fitView({ nodes: [{ id: selParam }], padding: 0.5, duration: 400, maxZoom: 1.5 }),
+          150,
+        );
+      } else if (++tries < 20) {
+        t = setTimeout(zoom, 100);
+      }
+    };
+    t = setTimeout(zoom, 100);
+    return () => clearTimeout(t);
+  }, [selParam, nodes, topology, rf]);
+
   useEffect(() => {
     let alive = true;
     const ns: RNode[] = (topology.nodes ?? []).map((n) => ({
       id: n.id,
       type: "resource",
       position: { x: 0, y: 0 },
+      selected: n.id === selParam,
       data: { label: n.name, kind: n.kind, status: n.status, meta: n.environment },
     }));
     const ids = new Set(ns.map((n) => n.id));
@@ -506,7 +509,7 @@ function FlowCanvas({
     return () => {
       alive = false;
     };
-  }, [topology, view, kindLayer, visible, drill, setNodes, setEdges]);
+  }, [topology, view, kindLayer, visible, drill, selParam, setNodes, setEdges]);
 
   const onNodeClick = useCallback(
     (_: unknown, node: Node) => {

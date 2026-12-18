@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { AlertTriangle, ArrowUpDown, ChevronDown, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  ChevronDown,
+  Network,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { TagsEditor } from "@/components/tags-editor";
@@ -46,7 +55,7 @@ import {
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { ENVS, STATUSES } from "@/lib/types";
+import { ENVS, layerTone, STATUSES } from "@/lib/types";
 import type {
   AuditEvent,
   DocumentationGap,
@@ -92,11 +101,17 @@ export function ResourceDetailPage() {
       ).data,
   });
 
+  const { data: kinds } = useQuery({
+    queryKey: ["resource-kinds"],
+    queryFn: async () => (await api.get<{ data: Kind[] }>("/resource-kinds")).data,
+  });
+
   const { data: gaps } = useQuery({
     queryKey: ["gaps"],
     queryFn: async () => (await api.get<{ data: DocumentationGap[] }>("/gaps")).data,
   });
   const gap = (gaps ?? []).find((g) => g.resource.id === id);
+  const layer = kinds?.find((k) => k.name === resource?.kind)?.osi_layer ?? "infra";
 
   const verify = useMutation({
     mutationFn: () =>
@@ -143,6 +158,15 @@ export function ResourceDetailPage() {
             {resource.description || "No description"}
           </p>
           <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1 font-mono text-xs text-muted-foreground">
+            <span>
+              layer:{" "}
+              <strong className={layerTone[layer].text}>
+                <span
+                  className={cn("mr-1.5 inline-block size-1.5 rounded-full", layerTone[layer].dot)}
+                />
+                {layer}
+              </strong>
+            </span>
             <span>
               env: <strong className="text-foreground">{resource.environment || "—"}</strong>
             </span>
@@ -191,6 +215,12 @@ export function ResourceDetailPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/topology" search={{ root: resource.id, sel: resource.id }}>
+              <Network className="size-3.5" />
+              Topology
+            </Link>
+          </Button>
           <Button variant="outline" size="sm" asChild>
             <Link to="/impact" search={{ resource: resource.id }}>
               Blast radius

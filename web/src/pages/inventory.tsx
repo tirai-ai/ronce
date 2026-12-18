@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Plus, Search } from "lucide-react";
@@ -38,7 +38,7 @@ import {
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { ENVS, STATUSES, type Kind, type Resource } from "@/lib/types";
+import { ENVS, OSI_LAYERS, STATUSES, type Kind, type OSILayer, type Resource } from "@/lib/types";
 
 export function InventoryPage() {
   const navigate = useNavigate();
@@ -47,6 +47,7 @@ export function InventoryPage() {
   const canWrite = me?.user?.role === "admin" || me?.user?.role === "editor";
 
   const [q, setQ] = useState(search.q ?? "");
+  const layer = search.layer ?? "";
   const filters = {
     kind: search.kind ?? "",
     environment: search.environment ?? "",
@@ -77,7 +78,18 @@ export function InventoryPage() {
     placeholderData: keepPreviousData,
   });
 
-  const envCount = new Set((data?.data ?? []).map((r) => r.environment).filter(Boolean)).size;
+  const kindLayer = useMemo(() => {
+    const m = new Map<string, OSILayer>();
+    for (const k of kinds ?? []) m.set(k.name, k.osi_layer ?? "infra");
+    return m;
+  }, [kinds]);
+
+  const rows = useMemo(
+    () => (data?.data ?? []).filter((r) => !layer || kindLayer.get(r.kind) === layer),
+    [data, layer, kindLayer],
+  );
+
+  const envCount = new Set(rows.map((r) => r.environment).filter(Boolean)).size;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-6 py-7">
@@ -85,7 +97,7 @@ export function InventoryPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Inventory</h1>
           <p className="text-sm text-muted-foreground">
-            {data?.data?.length ?? 0} resources across {envCount || "—"} environments
+            {rows.length} resources across {envCount || "—"} environments
           </p>
         </div>
         {canWrite && <CreateResourceDialog kinds={kinds ?? []} />}
@@ -106,6 +118,12 @@ export function InventoryPage() {
           value={filters.kind}
           options={(kinds ?? []).map((k) => k.name)}
           onChange={(v) => setFilter("kind", v)}
+        />
+        <SelectFilter
+          label="Layer"
+          value={layer}
+          options={OSI_LAYERS.toReversed()}
+          onChange={(v) => setFilter("layer", v)}
         />
         <SelectFilter
           label="Environment"
@@ -151,7 +169,7 @@ export function InventoryPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(data?.data ?? []).map((r) => (
+            {rows.map((r) => (
               <TableRow
                 key={r.id}
                 className="cursor-pointer"
@@ -200,7 +218,7 @@ export function InventoryPage() {
                 </TableCell>
               </TableRow>
             ))}
-            {!isLoading && (data?.data ?? []).length === 0 && (
+            {!isLoading && rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7} className="py-12 text-center text-sm text-muted-foreground">
                   No resources match. {canWrite ? "Create one to get started." : ""}

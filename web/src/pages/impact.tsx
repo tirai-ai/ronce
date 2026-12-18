@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { Zap } from "lucide-react";
 import { KindBadge, StatusBadge } from "@/components/badges";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -71,21 +72,14 @@ export function ImpactPage() {
           <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
             Target resource
           </label>
-          <Select
+          <SearchableSelect
             value={selected?.id ?? ""}
             onValueChange={(v) => setSelected((all ?? []).find((r) => r.id === v) ?? null)}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Pick a resource…" />
-            </SelectTrigger>
-            <SelectContent>
-              {(all ?? []).map((r) => (
-                <SelectItem key={r.id} value={r.id}>
-                  {r.name} ({r.kind})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            options={(all ?? []).map((r) => ({ value: r.id, label: `${r.name} (${r.kind})` }))}
+            placeholder="Pick a resource…"
+            searchPlaceholder="Search resources…"
+            className="h-9 w-full"
+          />
         </div>
         <div>
           <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">

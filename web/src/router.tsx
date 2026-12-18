@@ -31,6 +31,7 @@ const optEnum = <const T extends readonly string[]>(opts: T) =>
 const inventorySearch = v.object({
   q: v.optional(v.string()),
   kind: v.optional(v.string()),
+  layer: optEnum(OSI_LAYERS),
   environment: optEnum(ENVS),
   status: optEnum(STATUSES),
   owner: v.optional(v.string()),
@@ -39,6 +40,7 @@ const inventorySearch = v.object({
 const topologySearch = v.object({
   view: optEnum(["flow", "layers"] as const),
   root: v.optional(v.string()),
+  sel: v.optional(v.string()),
   kinds: v.optional(v.string()),
   depth: v.optional(
     v.pipe(

@@ -32,6 +32,36 @@ export type OSILayer = "infra" | "L3" | "L4" | "L7";
 
 export const OSI_LAYERS: OSILayer[] = ["infra", "L3", "L4", "L7"];
 
+export const layerTone: Record<
+  OSILayer,
+  { card: string; text: string; dot: string; stripe: string }
+> = {
+  L7: {
+    card: "border-indigo-500/50 bg-indigo-500/[0.07]",
+    text: "text-indigo-400",
+    dot: "bg-indigo-500",
+    stripe: "border-l-indigo-500",
+  },
+  L4: {
+    card: "border-cyan-500/50 bg-cyan-500/[0.07]",
+    text: "text-cyan-400",
+    dot: "bg-cyan-500",
+    stripe: "border-l-cyan-500",
+  },
+  L3: {
+    card: "border-emerald-500/50 bg-emerald-500/[0.07]",
+    text: "text-emerald-400",
+    dot: "bg-emerald-500",
+    stripe: "border-l-emerald-500",
+  },
+  infra: {
+    card: "border-amber-500/50 bg-amber-500/[0.07]",
+    text: "text-amber-400",
+    dot: "bg-amber-500",
+    stripe: "border-l-amber-500",
+  },
+};
+
 export const STATUSES = ["planned", "active", "retired", "unknown"] as const;
 export const ENVS = [
   "production",
