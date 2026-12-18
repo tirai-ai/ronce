@@ -121,11 +121,20 @@ func GetUserPasswordHashInTx(ctx context.Context, tx *sql.Tx, id string) (*domai
 	return &u, hash, nil
 }
 
+// GetUserInTx returns one user inside tx for read-modify-write.
+func GetUserInTx(ctx context.Context, tx *sql.Tx, id string) (*domain.User, error) {
+	row := tx.QueryRowContext(ctx,
+		`SELECT `+userCols+` FROM users WHERE id = ?`, id)
+	u, err := scanUser(row)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrNotFound
+	}
+	return u, err
+}
+
 // AdminExists reports whether any active admin user exists.
 func (db *DB) AdminExists(ctx context.Context) (bool, error) {
-	var n int
-	err := db.Read.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM users WHERE role='admin' AND active=1`).Scan(&n)
+	n, err := db.ActiveAdminCount(ctx)
 	return n > 0, err
 }
 
@@ -137,65 +146,99 @@ func (db *DB) ActiveAdminCount(ctx context.Context) (int, error) {
 	return n, err
 }
 
+// ActiveAdminCountTx is the in-transaction variant. The last-admin
+// guard is only correct when the count is read inside the mutation's
+// transaction — otherwise two concurrent demotions can each see a
+// count of 2 and drain the system to zero admins.
+func ActiveAdminCountTx(ctx context.Context, tx *sql.Tx) (int, error) {
+	var n int
+	err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM users WHERE role='admin' AND active=1`).Scan(&n)
+	return n, err
+}
+
 func (db *DB) CreateUser(ctx context.Context, u *domain.User, passwordHash string) error {
-	ts := now()
 	return db.inWriteTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO users
-			(id, username, password_hash, role, active, must_reset_password, created_at, updated_at)
-			VALUES (?,?,?,?,?,?,?,?)`,
-			u.ID, u.Username, passwordHash, u.Role, boolToInt(u.Active),
-			boolToInt(u.MustReset), ts, ts)
-		if isUniqueViolation(err) {
-			return domain.NewErr(409, "conflict", "username already exists")
-		}
-		if err == nil {
-			u.CreatedAt, u.UpdatedAt = mustParse(ts), mustParse(ts)
-		}
-		return err
+		return CreateUserInTx(ctx, tx, u, passwordHash)
 	})
+}
+
+// CreateUserInTx inserts a user inside tx.
+func CreateUserInTx(ctx context.Context, tx *sql.Tx, u *domain.User, passwordHash string) error {
+	ts := now()
+	_, err := tx.ExecContext(ctx, `INSERT INTO users
+		(id, username, password_hash, role, active, must_reset_password, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?)`,
+		u.ID, u.Username, passwordHash, u.Role, boolToInt(u.Active),
+		boolToInt(u.MustReset), ts, ts)
+	if isUniqueViolation(err) {
+		return domain.NewErr(409, "conflict", "username already exists")
+	}
+	if err == nil {
+		u.CreatedAt, u.UpdatedAt = mustParse(ts), mustParse(ts)
+	}
+	return err
 }
 
 func (db *DB) UpdateUser(ctx context.Context, u *domain.User) error {
 	return db.inWriteTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE users SET
-			username=?, role=?, active=?, must_reset_password=?, updated_at=?
-			WHERE id=?`,
-			u.Username, u.Role, boolToInt(u.Active), boolToInt(u.MustReset), now(), u.ID)
-		if isUniqueViolation(err) {
-			return domain.NewErr(409, "conflict", "username already exists")
-		}
-		if err != nil {
-			return err
-		}
-		n, _ := res.RowsAffected()
-		if n == 0 {
-			return domain.ErrNotFound
-		}
-		return nil
+		return UpdateUserInTx(ctx, tx, u)
 	})
+}
+
+// UpdateUserInTx writes a merged user row inside tx.
+func UpdateUserInTx(ctx context.Context, tx *sql.Tx, u *domain.User) error {
+	res, err := tx.ExecContext(ctx, `UPDATE users SET
+		username=?, role=?, active=?, must_reset_password=?, updated_at=?
+		WHERE id=?`,
+		u.Username, u.Role, boolToInt(u.Active), boolToInt(u.MustReset), now(), u.ID)
+	if isUniqueViolation(err) {
+		return domain.NewErr(409, "conflict", "username already exists")
+	}
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // SetUserPassword updates a password hash and optionally forces reset.
 func (db *DB) SetUserPassword(ctx context.Context, id, hash string, mustReset bool) error {
 	return db.inWriteTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx,
-			`UPDATE users SET password_hash=?, must_reset_password=?, updated_at=? WHERE id=?`,
-			hash, boolToInt(mustReset), now(), id)
-		if err != nil {
-			return err
-		}
-		n, _ := res.RowsAffected()
-		if n == 0 {
-			return domain.ErrNotFound
-		}
-		return nil
+		return SetUserPasswordInTx(ctx, tx, id, hash, mustReset)
 	})
+}
+
+// SetUserPasswordInTx is the in-transaction variant.
+func SetUserPasswordInTx(ctx context.Context, tx *sql.Tx, id, hash string, mustReset bool) error {
+	res, err := tx.ExecContext(ctx,
+		`UPDATE users SET password_hash=?, must_reset_password=?, updated_at=? WHERE id=?`,
+		hash, boolToInt(mustReset), now(), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 // RevokeUserSessions invalidates all sessions for a user (e.g. after
 // password change or disable).
 func (db *DB) RevokeUserSessions(ctx context.Context, userID string) error {
-	_, err := db.Write.ExecContext(ctx,
+	return db.inWriteTx(ctx, func(tx *sql.Tx) error {
+		return RevokeUserSessionsInTx(ctx, tx, userID)
+	})
+}
+
+// RevokeUserSessionsInTx is the in-transaction variant so revocation
+// commits atomically with the change that triggered it.
+func RevokeUserSessionsInTx(ctx context.Context, tx *sql.Tx, userID string) error {
+	_, err := tx.ExecContext(ctx,
 		`UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL`, now(), userID)
 	return err
 }
@@ -339,23 +382,35 @@ func (db *DB) GetAPITokenByHash(ctx context.Context, hash string) (*domain.APITo
 }
 
 func (db *DB) CreateAPIToken(ctx context.Context, t *domain.APIToken, tokenHash string) error {
+	return db.inWriteTx(ctx, func(tx *sql.Tx) error {
+		return CreateAPITokenInTx(ctx, tx, t, tokenHash)
+	})
+}
+
+// CreateAPITokenInTx inserts a token inside tx.
+func CreateAPITokenInTx(ctx context.Context, tx *sql.Tx, t *domain.APIToken, tokenHash string) error {
 	scopes, _ := json.Marshal(t.Scopes)
 	var expiresAt sql.NullString
 	if t.ExpiresAt != nil {
 		expiresAt = sql.NullString{String: formatTime(*t.ExpiresAt), Valid: true}
 	}
-	return db.inWriteTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO api_tokens
-			(id, name, prefix, token_hash, scopes, created_by, created_at, expires_at)
-			VALUES (?,?,?,?,?,?,?,?)`,
-			t.ID, t.Name, t.Prefix, tokenHash, string(scopes), t.CreatedBy,
-			formatTime(t.CreatedAt), expiresAt)
-		return err
-	})
+	_, err := tx.ExecContext(ctx, `INSERT INTO api_tokens
+		(id, name, prefix, token_hash, scopes, created_by, created_at, expires_at)
+		VALUES (?,?,?,?,?,?,?,?)`,
+		t.ID, t.Name, t.Prefix, tokenHash, string(scopes), t.CreatedBy,
+		formatTime(t.CreatedAt), expiresAt)
+	return err
 }
 
 func (db *DB) RevokeAPIToken(ctx context.Context, id string) error {
-	res, err := db.Write.ExecContext(ctx,
+	return db.inWriteTx(ctx, func(tx *sql.Tx) error {
+		return RevokeAPITokenInTx(ctx, tx, id)
+	})
+}
+
+// RevokeAPITokenInTx is the in-transaction variant.
+func RevokeAPITokenInTx(ctx context.Context, tx *sql.Tx, id string) error {
+	res, err := tx.ExecContext(ctx,
 		`UPDATE api_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, now(), id)
 	if err != nil {
 		return err

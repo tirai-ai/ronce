@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { LoaderCircle, Search } from "lucide-react"
+import { Loading03Icon, Search01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import { cn } from "@/lib/utils"
 import {
@@ -69,9 +70,17 @@ function CommandInput({
       className="flex h-12 items-center gap-2 border-b px-3"
     >
       {loading ? (
-        <LoaderCircle className="size-4 shrink-0 animate-spin opacity-70" />
+        <HugeiconsIcon
+          icon={Loading03Icon}
+          strokeWidth={2}
+          className="size-4 shrink-0 animate-spin opacity-70"
+        />
       ) : (
-        <Search className="size-4 shrink-0 opacity-50" />
+        <HugeiconsIcon
+          icon={Search01Icon}
+          strokeWidth={2}
+          className="size-4 shrink-0 opacity-50"
+        />
       )}
       <CommandPrimitive.Input
         data-slot="command-input"

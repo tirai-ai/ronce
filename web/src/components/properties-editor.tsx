@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import { Plus, X } from "lucide-react";
+import { Add01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -61,7 +62,11 @@ export function PropertiesEditor({
             className="size-8 shrink-0"
             onClick={() => onChange(pairs.filter((x) => x.id !== p.id))}
           >
-            <X className="size-3.5 text-muted-foreground" />
+            <HugeiconsIcon
+              icon={Cancel01Icon}
+              strokeWidth={2}
+              className="size-3.5 text-muted-foreground"
+            />
           </Button>
         </div>
       ))}
@@ -72,7 +77,7 @@ export function PropertiesEditor({
         className="gap-1.5"
         onClick={() => onChange([...pairs, { id: nextId.current++, key: "", value: "" }])}
       >
-        <Plus className="size-3.5" /> Add property
+        <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-3.5" /> Add property
       </Button>
     </div>
   );

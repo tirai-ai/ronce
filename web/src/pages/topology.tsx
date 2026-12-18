@@ -25,7 +25,13 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
-import { ChevronDown, ChevronUp, Layers, Plus } from "lucide-react";
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  ArrowUp01Icon,
+  Layers01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { AddRelationshipDialog } from "@/components/add-relationship-dialog";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -774,7 +780,7 @@ function FlowCanvas({
             className="flex items-center gap-1.5 text-muted-foreground transition hover:text-foreground"
             onClick={() => onDrill(null)}
           >
-            <Layers className="size-3" />
+            <HugeiconsIcon icon={Layers01Icon} strokeWidth={2} className="size-3" />
             layers
           </button>
           <span className="text-muted-foreground/50">›</span>
@@ -789,7 +795,7 @@ function FlowCanvas({
               )}
               onClick={() => onDrill(prevLayer)}
             >
-              <ChevronUp className="size-3" />
+              <HugeiconsIcon icon={ArrowUp01Icon} strokeWidth={2} className="size-3" />
               {prevLayer}
             </button>
           )}
@@ -802,7 +808,7 @@ function FlowCanvas({
               )}
               onClick={() => onDrill(nextLayer)}
             >
-              <ChevronDown className="size-3" />
+              <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} className="size-3" />
               {nextLayer}
             </button>
           )}
@@ -867,7 +873,7 @@ function FlowCanvas({
                     variant="outline"
                     onClick={() => setRelationship({ source: selectedNode })}
                   >
-                    <Plus className="size-3.5" /> Add
+                    <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-3.5" /> Add
                   </Button>
                 )}
               </div>

@@ -67,6 +67,12 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		return nil, err
 	}
 	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	if path == ":memory:" {
+		// A plain ":memory:" DSN gives every pooled connection its own
+		// private database — the read pool would never see writes. A
+		// named shared-cache memory DB keeps both pools on one store.
+		dsn = "file:ronce-mem?mode=memory&cache=shared&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)"
+	}
 
 	write, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -226,6 +232,11 @@ func (db *DB) inWriteTx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// InReadTx runs fn inside a read transaction for a consistent snapshot.
+func (db *DB) InReadTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	return db.inReadTx(ctx, fn)
 }
 
 // inReadTx runs fn inside a read transaction for a consistent snapshot.

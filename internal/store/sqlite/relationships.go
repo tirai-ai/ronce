@@ -156,10 +156,11 @@ func CreateRelationship(ctx context.Context, tx *sql.Tx, r *domain.Relationship)
 
 // UpdateRelationshipInTx applies a merged patch with optimistic concurrency.
 func UpdateRelationshipInTx(ctx context.Context, tx *sql.Tx, r *domain.Relationship) error {
+	ts := now()
 	res, err := tx.ExecContext(ctx, `UPDATE relationships SET
 		properties=?, version=version+1, updated_at=?
 		WHERE id=? AND version=? AND deleted_at IS NULL`,
-		string(r.Properties), now(), r.ID, r.Version)
+		string(r.Properties), ts, r.ID, r.Version)
 	if err != nil {
 		return err
 	}
@@ -168,6 +169,7 @@ func UpdateRelationshipInTx(ctx context.Context, tx *sql.Tx, r *domain.Relations
 		return domain.ErrVersionConflict
 	}
 	r.Version++
+	r.UpdatedAt = mustParse(ts)
 	return nil
 }
 
@@ -185,6 +187,27 @@ func SoftDeleteRelationshipInTx(ctx context.Context, tx *sql.Tx, id string) erro
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// AllRelationshipsTx returns every active relationship inside tx — used
+// with InReadTx to export a consistent snapshot alongside the node scan.
+func AllRelationshipsTx(ctx context.Context, tx *sql.Tx) ([]domain.Relationship, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT `+relCols+` FROM relationships WHERE deleted_at IS NULL
+		 ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Relationship{}
+	for rows.Next() {
+		r, err := scanRel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *r)
+	}
+	return out, rows.Err()
 }
 
 // Edge is a minimal graph edge for traversal.

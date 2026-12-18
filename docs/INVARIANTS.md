@@ -1,0 +1,87 @@
+# State Invariants
+
+Conditions that must hold for the system to be correct. Each entry
+names the invariant, where it is enforced, and why. Regression tests
+live in `internal/service/invariants_test.go` and
+`internal/store/sqlite/sqlite_test.go`.
+
+## Transactions
+
+- **All multi-statement mutations are atomic.** The write pool is a
+  single connection (`db.Write`, `SetMaxOpenConns(1)`), so anything
+  inside `InWriteTx` is serialized against every other writer. Any
+  check-then-act MUST read inside the write transaction; reading on
+  `db.Read` first reintroduces the race the pool exists to kill.
+  Enforced: every service mutation composes `InWriteTx` +
+  `...InTx`/`...Tx` store helpers.
+- **Mutation ⇒ audit in the same commit.** An audit insert that can
+  fail after the mutation commits produces unaudited state changes.
+  Enforced: `audit()` is called inside the mutation's tx in
+  `internal/service/*` — never in a follow-up transaction.
+
+## Idempotency
+
+- `idempotency_keys.request_hash` is a deterministic function of the
+  request payload (canonical JSON). Never hash `fmt.Sprintf("%v", …)`
+  of a struct containing pointers — it prints addresses.
+- The key lookup runs inside the write tx (`GetIdempotencyKeyTx`)
+  before any mutation; a hit replays the stored response verbatim, a
+  hash mismatch is `409 idempotency_conflict`.
+- One `(key, actor_id, endpoint)` ⇒ at most one side effect.
+
+## Graph
+
+- Every active relationship satisfies `domain.EdgeAllowed(kind,
+  source.kind, target.kind)` against the endpoints' **current**
+  stored kinds. Enforced at `CreateRelationship`, `ImportGraph`
+  (against DB kinds — a skipped/conflicting resource's stored kind
+  may differ from the document's claim), and `UpdateResource` (kind
+  retyping re-validates all incident edges via `checkIncidentEdgesTx`).
+- `contains` is acyclic. Enforced at `CreateRelationship` and inside
+  the import tx (`WouldCreateCycle` over stored + already-inserted
+  doc edges).
+- No self-edges on built-in relationship kinds, on every write path.
+- At most one active edge per `(source_id, target_id, kind)` —
+  partial unique index `uq_relationships_active` is the backstop.
+- Retiring a resource soft-deletes all incident edges in the same tx.
+- `resources_fts` mirrors `resources` — maintained by triggers inside
+  the same tx as any mutation.
+
+## Auth
+
+- At least one active admin exists at all times. The last-admin guard
+  counts inside the write tx (`ActiveAdminCountTx`).
+- Bootstrap is single-use: the no-admin check and the admin insert
+  share one transaction.
+- Deactivation and password change revoke the user's sessions in the
+  same commit as the mutation.
+- `sessions.idle_expires_at <= sessions.expires_at` (clamped on slide).
+- A session resolves only when not revoked, not past absolute expiry,
+  and not past idle expiry — checked server-side on every request.
+
+## Snapshots & derived state
+
+- Export is one consistent snapshot: nodes and edges are read inside
+  `InReadTx`, so no exported edge references a resource absent from
+  the document.
+- Optimistic concurrency: `version` is compared and incremented in a
+  single UPDATE (`WHERE id=? AND version=?`); `If-Match` is required
+  on all entity mutations.
+- `updated_at` on a returned entity equals the value written to the
+  row (one timestamp per update).
+- List cursors are `(created_at, id)` — stable and total-ordered.
+- `:memory:` databases use a shared-cache DSN so the read and write
+  pools see the same store.
+
+## Known soft spots (accepted, documented)
+
+- `must_reset_password` is advisory: the flag is exposed via
+  `/auth/me` for the SPA to gate UX, but the API does not restrict
+  other calls while it is set.
+- `GetValidSession` slides idle expiry with a standalone write on
+  every authenticated request — idempotent and race-safe (it never
+  clears `revoked_at`), but it is a write on the read path.
+- Reads are snapshot-per-statement outside explicit `InReadTx`;
+  paginated lists may see interleaved commits between pages.
+- `BlastRadius` fails the request if a visited node is retired
+  mid-analysis; `resolveVisits`-style traversals skip instead.

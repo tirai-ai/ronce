@@ -1,7 +1,13 @@
 import { Fragment, useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
+import {
+  ArrowDown01Icon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  Cancel01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Badge } from "@/components/ui/badge";
@@ -179,7 +185,7 @@ export function AuditPage() {
             className="text-muted-foreground"
             onClick={() => navigate({ to: "/audit", search: {} as typeof search, replace: true })}
           >
-            <X className="size-3.5" /> Reset
+            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3.5" /> Reset
           </Button>
         )}
       </div>
@@ -237,7 +243,7 @@ export function AuditPage() {
             onClick={() => setStack(stack.slice(0, -1))}
             disabled={stack.length === 0 || isFetching}
           >
-            <ChevronLeft className="size-3.5" /> Prev
+            <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} className="size-3.5" /> Prev
           </Button>
           <Button
             variant="outline"
@@ -245,7 +251,7 @@ export function AuditPage() {
             onClick={() => data?.next_cursor && setStack([...stack, data.next_cursor])}
             disabled={!data?.has_more || isFetching}
           >
-            Next <ChevronRight className="size-3.5" />
+            Next <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="size-3.5" />
           </Button>
         </div>
       </div>
@@ -281,9 +287,17 @@ function AuditRow({ event: e }: { event: AuditEvent }) {
         <TableCell className="px-4 py-3">
           {hasDiff &&
             (open ? (
-              <ChevronDown className="size-3.5 text-muted-foreground" />
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                strokeWidth={2}
+                className="size-3.5 text-muted-foreground"
+              />
             ) : (
-              <ChevronRight className="size-3.5 text-muted-foreground" />
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                strokeWidth={2}
+                className="size-3.5 text-muted-foreground"
+              />
             ))}
         </TableCell>
         <TableCell className="px-4 py-3 font-mono text-xs whitespace-nowrap text-muted-foreground">

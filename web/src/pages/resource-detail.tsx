@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, Network, Pencil, Trash2 } from "lucide-react";
+import {
+  Alert02Icon,
+  Delete02Icon,
+  NetworkIcon,
+  PencilEdit01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { AddRelationshipDialog } from "@/components/add-relationship-dialog";
 import { RelationshipPropertiesEditor } from "@/components/relationship-properties-editor";
@@ -215,7 +221,7 @@ export function ResourceDetailPage() {
         <div className="flex shrink-0 items-center gap-2">
           <Button variant="outline" size="sm" asChild>
             <Link to="/topology" search={{ root: resource.id, sel: resource.id }}>
-              <Network className="size-3.5" />
+              <HugeiconsIcon icon={NetworkIcon} strokeWidth={2} className="size-3.5" />
               Topology
             </Link>
           </Button>
@@ -241,7 +247,7 @@ export function ResourceDetailPage() {
       {gap && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-5 py-4">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="size-4 text-amber-500" />
+            <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="size-4 text-amber-500" />
             <h2 className="text-sm font-semibold text-amber-600 dark:text-amber-400">
               Documentation gaps
             </h2>
@@ -435,7 +441,11 @@ function RelRow({
             onClick={() => del.mutate()}
             disabled={del.isPending}
           >
-            <Trash2 className="size-3.5 text-muted-foreground" />
+            <HugeiconsIcon
+              icon={Delete02Icon}
+              strokeWidth={2}
+              className="size-3.5 text-muted-foreground"
+            />
           </Button>
         )}
       </div>
@@ -469,7 +479,11 @@ function EditRelationshipDialog({ rel }: { rel: Relationship }) {
     >
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon" className="size-6" aria-label="Edit relationship">
-          <Pencil className="size-3.5 text-muted-foreground" />
+          <HugeiconsIcon
+            icon={PencilEdit01Icon}
+            strokeWidth={2}
+            className="size-3.5 text-muted-foreground"
+          />
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg">
@@ -552,7 +566,7 @@ function EditResourceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="gap-1.5">
-          <Pencil className="size-3.5" /> Edit
+          <HugeiconsIcon icon={PencilEdit01Icon} strokeWidth={2} className="size-3.5" /> Edit
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg">
@@ -693,7 +707,7 @@ function RetireResourceButton({ resource }: { resource: Resource }) {
     <AlertDialog>
       <AlertDialogTrigger asChild>
         <Button variant="destructive" size="sm" className="gap-1.5">
-          <Trash2 className="size-3.5" /> Retire
+          <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} className="size-3.5" /> Retire
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>

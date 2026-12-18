@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Plus } from "lucide-react";
+import { Add01Icon, ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import emptyIllustration from "@/assets/dashboard-empty.svg";
 import { KindBadge, StatusBadge, kindTones } from "@/components/badges";
 import { Button } from "@/components/ui/button";
@@ -93,7 +94,7 @@ export function DashboardPage() {
           </Button>
           <Button size="sm" asChild>
             <Link to="/inventory">
-              <Plus className="size-3.5" /> New resource
+              <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-3.5" /> New resource
             </Link>
           </Button>
         </div>
@@ -157,7 +158,11 @@ export function DashboardPage() {
                 <span className="hidden min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground sm:block">
                   {g.issues.map((i) => i.replaceAll("_", " ")).join("  ·  ")}
                 </span>
-                <ArrowUpRight className="ml-auto size-3.5 text-muted-foreground group-hover:text-indigo-400" />
+                <HugeiconsIcon
+                  icon={ArrowUpRight01Icon}
+                  strokeWidth={2}
+                  className="ml-auto size-3.5 text-muted-foreground group-hover:text-indigo-400"
+                />
               </Link>
             ))}
             {gapList.length === 0 && (

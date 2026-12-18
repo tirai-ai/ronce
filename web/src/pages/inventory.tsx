@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
+import {
+  Add01Icon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  Search01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { pairsToProps, PropertiesEditor, type PropPair } from "@/components/properties-editor";
@@ -136,7 +142,11 @@ export function InventoryPage() {
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2.5">
         <div className="relative min-w-56 flex-1">
-          <Search className="absolute left-3 top-2 size-4 text-muted-foreground" />
+          <HugeiconsIcon
+            icon={Search01Icon}
+            strokeWidth={2}
+            className="absolute left-3 top-2 size-4 text-muted-foreground"
+          />
           <Input
             className="h-8 border-transparent bg-muted/60 pl-9 text-xs focus-visible:border-ring"
             placeholder="Search name, owner, tags..."
@@ -298,7 +308,7 @@ export function InventoryPage() {
             onClick={() => setStack(stack.slice(0, -1))}
             disabled={stack.length === 0 || isFetching}
           >
-            <ChevronLeft className="size-3.5" /> Prev
+            <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} className="size-3.5" /> Prev
           </Button>
           <Button
             variant="outline"
@@ -306,7 +316,7 @@ export function InventoryPage() {
             onClick={() => data?.next_cursor && setStack([...stack, data.next_cursor])}
             disabled={!data?.has_more || isFetching}
           >
-            Next <ChevronRight className="size-3.5" />
+            Next <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="size-3.5" />
           </Button>
         </div>
       </div>
@@ -385,7 +395,7 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" className="gap-1.5">
-          <Plus className="size-4" /> New resource
+          <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-4" /> New resource
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg">

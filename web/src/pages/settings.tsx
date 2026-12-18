@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Copy, Download, Plus, Upload } from "lucide-react";
+import { Add01Icon, Copy01Icon, Download04Icon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
-import { KindBadge } from "@/components/badges";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,15 +49,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import type {
-  APIToken,
-  CreatedToken,
-  EdgeRules,
-  GraphDocument,
-  ImportReport,
-  Kind,
-  User,
-} from "@/lib/types";
+import type { APIToken, CreatedToken, GraphDocument, ImportReport, User } from "@/lib/types";
 
 export function SettingsPage() {
   const { data: me } = useMe();
@@ -101,9 +93,6 @@ export function SettingsPage() {
               API tokens
             </TabsTrigger>
           )}
-          <TabsTrigger value="kinds" className={tabTrigger}>
-            Kinds
-          </TabsTrigger>
           <TabsTrigger value="data" className={tabTrigger}>
             Import / export
           </TabsTrigger>
@@ -126,9 +115,6 @@ export function SettingsPage() {
             <TokensTab />
           </TabsContent>
         )}
-        <TabsContent value="kinds" className="pt-4">
-          <KindsTab />
-        </TabsContent>
         <TabsContent value="data" className="pt-4">
           <DataTab canWrite={isAdmin || me?.user?.role === "editor"} />
         </TabsContent>
@@ -272,7 +258,7 @@ function UsersTab() {
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button size="sm" className="gap-1.5">
-              <Plus className="size-4" /> New user
+              <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-4" /> New user
             </Button>
           </DialogTrigger>
           <DialogContent>
@@ -483,7 +469,7 @@ function TokensTab() {
         >
           <DialogTrigger asChild>
             <Button size="sm" className="gap-1.5">
-              <Plus className="size-4" /> New token
+              <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-4" /> New token
             </Button>
           </DialogTrigger>
           <DialogContent>
@@ -509,7 +495,7 @@ function TokensTab() {
                       toast.success("copied");
                     }}
                   >
-                    <Copy className="size-4" />
+                    <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} className="size-4" />
                   </Button>
                 </div>
               </div>
@@ -641,75 +627,6 @@ function TokensTab() {
   );
 }
 
-function KindsTab() {
-  const { data: resourceKinds } = useQuery({
-    queryKey: ["resource-kinds"],
-    queryFn: async () => (await api.get<{ data: Kind[] }>("/resource-kinds")).data,
-  });
-  const { data: relKinds } = useQuery({
-    queryKey: ["relationship-kinds"],
-    queryFn: async () => (await api.get<{ data: Kind[] }>("/relationship-kinds")).data,
-  });
-  const { data: rules } = useQuery({
-    queryKey: ["edge-rules"],
-    queryFn: async () => (await api.get<{ data: EdgeRules }>("/edge-rules")).data,
-  });
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Kinds</CardTitle>
-        <CardDescription>
-          The taxonomy is built-in and fixed — edge rules below constrain which kinds a relationship
-          may connect.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div>
-          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Resource kinds
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(resourceKinds ?? []).map((k) => (
-              <span key={k.id} className="flex items-center gap-1.5" title={k.description}>
-                <KindBadge kind={k.name} />
-                <Badge variant="secondary" className="font-mono text-[10px]">
-                  {k.osi_layer ?? "infra"}
-                </Badge>
-              </span>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Relationship kinds
-          </div>
-          <div className="space-y-1.5">
-            {(relKinds ?? []).map((k) => {
-              const m = rules?.[k.name];
-              const summary = !m
-                ? "any kind → any kind"
-                : Object.entries(m)
-                    .map(([s, t]) => `${s} → ${t.join("|")}`)
-                    .join(";  ");
-              return (
-                <div key={k.id} className="flex items-baseline gap-3" title={k.description}>
-                  <Badge variant="outline" className="shrink-0 font-mono text-xs">
-                    {k.name}
-                  </Badge>
-                  <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
-                    {summary}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 async function doExport() {
   const docData = await api.get<GraphDocument>("/export");
   const blob = new Blob([JSON.stringify(docData, null, 2)], { type: "application/json" });
@@ -769,7 +686,8 @@ function DataTab({ canWrite }: { canWrite?: boolean }) {
         </CardHeader>
         <CardContent>
           <Button onClick={doExport} className="gap-2" variant="outline">
-            <Download className="size-4" /> Download export
+            <HugeiconsIcon icon={Download04Icon} strokeWidth={2} className="size-4" /> Download
+            export
           </Button>
         </CardContent>
       </Card>
@@ -799,7 +717,7 @@ function DataTab({ canWrite }: { canWrite?: boolean }) {
             }}
           />
           <Button onClick={() => fileRef.current?.click()} variant="outline" className="gap-2">
-            <Upload className="size-4" />
+            <HugeiconsIcon icon={Upload04Icon} strokeWidth={2} className="size-4" />
             {doc ? `${doc.resources?.length ?? 0} resources loaded` : "Choose file"}
           </Button>
           {doc && (

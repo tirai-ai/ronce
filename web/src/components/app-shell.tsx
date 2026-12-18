@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { GitBranch, LogOut, Moon, Search, Sun } from "lucide-react";
+import {
+  GitForkIcon,
+  Logout01Icon,
+  Moon02Icon,
+  Search01Icon,
+  Sun03Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useTheme } from "next-themes";
 import { CommandPalette } from "@/components/command-palette";
 import { Button } from "@/components/ui/button";
@@ -21,7 +28,7 @@ import type { Dashboard } from "@/lib/types";
 function LogoMark() {
   return (
     <span className="flex size-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30">
-      <GitBranch className="size-4" />
+      <HugeiconsIcon icon={GitForkIcon} strokeWidth={2} className="size-4" />
     </span>
   );
 }
@@ -88,7 +95,7 @@ export function AppShell() {
           aria-label="Search"
           onClick={() => setCmdOpen(true)}
         >
-          <Search className="size-4" />
+          <HugeiconsIcon icon={Search01Icon} strokeWidth={2} className="size-4" />
         </Button>
         <Button
           variant="ghost"
@@ -97,7 +104,11 @@ export function AppShell() {
           aria-label="Toggle theme"
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
         >
-          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          {theme === "dark" ? (
+            <HugeiconsIcon icon={Sun03Icon} strokeWidth={2} className="size-4" />
+          ) : (
+            <HugeiconsIcon icon={Moon02Icon} strokeWidth={2} className="size-4" />
+          )}
         </Button>
       </header>
 
@@ -119,7 +130,7 @@ export function AppShell() {
             className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-ring/40"
           >
             <span className="flex items-center gap-2">
-              <Search className="size-3.5" />
+              <HugeiconsIcon icon={Search01Icon} strokeWidth={2} className="size-3.5" />
               Quick jump...
             </span>
             <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">⌘K</kbd>
@@ -141,7 +152,7 @@ export function AppShell() {
                 )}
               >
                 <span className="flex items-center gap-2.5">
-                  <n.icon className="size-4" />
+                  <HugeiconsIcon icon={n.icon} strokeWidth={2} className="size-4" />
                   {n.label}
                 </span>
                 {n.to === "/inventory" && (dash?.total ?? 0) > 0 && (
@@ -160,9 +171,7 @@ export function AppShell() {
                   {me?.user?.username?.slice(0, 2).toUpperCase() ?? "?"}
                 </span>
                 <span className="min-w-0 leading-tight">
-                  <span className="block truncate text-xs font-medium">
-                    {me?.user?.username}
-                  </span>
+                  <span className="block truncate text-xs font-medium">{me?.user?.username}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
                     role: {me?.user?.role}
                   </span>
@@ -175,7 +184,7 @@ export function AppShell() {
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => logout.mutate()}>
-                <LogOut className="size-4" /> Log out
+                <HugeiconsIcon icon={Logout01Icon} strokeWidth={2} className="size-4" /> Log out
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -186,7 +195,11 @@ export function AppShell() {
             aria-label="Toggle theme"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           >
-            {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            {theme === "dark" ? (
+              <HugeiconsIcon icon={Sun03Icon} strokeWidth={2} className="size-4" />
+            ) : (
+              <HugeiconsIcon icon={Moon02Icon} strokeWidth={2} className="size-4" />
+            )}
           </Button>
         </div>
       </aside>

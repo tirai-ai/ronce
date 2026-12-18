@@ -322,6 +322,7 @@ func GetResourceInTx(ctx context.Context, tx *sql.Tx, id string) (*domain.Resour
 // UpdateResourceInTx applies a patch. Fields are pre-merged by the caller.
 func UpdateResourceInTx(ctx context.Context, tx *sql.Tx, r *domain.Resource) error {
 	tags, _ := json.Marshal(r.Tags)
+	ts := now()
 	res, err := tx.ExecContext(ctx, `UPDATE resources SET
 		kind=?, name=?, description=?, environment=?, status=?, owner=?,
 		criticality=?, tags=?, properties=?, verified_at=?, source=?,
@@ -329,7 +330,7 @@ func UpdateResourceInTx(ctx context.Context, tx *sql.Tx, r *domain.Resource) err
 		WHERE id=? AND version=? AND deleted_at IS NULL`,
 		r.Kind, r.Name, r.Description, r.Environment, r.Status, r.Owner,
 		r.Criticality, string(tags), string(r.Properties),
-		timePtrToNull(r.VerifiedAt), r.Source, now(), r.ID, r.Version)
+		timePtrToNull(r.VerifiedAt), r.Source, ts, r.ID, r.Version)
 	if err != nil {
 		return err
 	}
@@ -338,7 +339,7 @@ func UpdateResourceInTx(ctx context.Context, tx *sql.Tx, r *domain.Resource) err
 		return domain.ErrVersionConflict
 	}
 	r.Version++
-	r.UpdatedAt = mustParse(now())
+	r.UpdatedAt = mustParse(ts)
 	return nil
 }
 
@@ -440,6 +441,27 @@ func (db *DB) ResourcesExistTx(ctx context.Context, tx *sql.Tx, ids ...string) (
 			return nil, err
 		}
 		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// AllResourcesTx returns every active resource inside tx — used with
+// InReadTx to export a consistent snapshot alongside the edge scan.
+func AllResourcesTx(ctx context.Context, tx *sql.Tx) ([]domain.Resource, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT `+resourceCols+` FROM resources WHERE deleted_at IS NULL
+		 ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Resource{}
+	for rows.Next() {
+		r, err := scanResource(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *r)
 	}
 	return out, rows.Err()
 }

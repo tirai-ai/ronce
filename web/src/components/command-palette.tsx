@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { Search01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { KindBadge } from "@/components/badges";
 import {
   CommandDialog,
@@ -92,7 +93,7 @@ export function CommandPalette({
                 value={`nav:${n.to}`}
                 onSelect={select(() => navigate({ to: n.to }))}
               >
-                <n.icon className="size-4" />
+                <HugeiconsIcon icon={n.icon} strokeWidth={2} className="size-4" />
                 {n.label}
               </CommandItem>
             ))}
@@ -132,7 +133,7 @@ export function CommandPalette({
                 value="goto:inventory"
                 onSelect={select(() => navigate({ to: "/inventory", search: { q: dq } }))}
               >
-                <Search className="size-4" />
+                <HugeiconsIcon icon={Search01Icon} strokeWidth={2} className="size-4" />
                 Search “{dq}” in Inventory
                 <CommandShortcut>↵</CommandShortcut>
               </CommandItem>

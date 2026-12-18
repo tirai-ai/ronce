@@ -65,14 +65,28 @@ func (s *Service) Setup(ctx context.Context, bootstrapSecret, username, password
 		return nil, err
 	}
 	u := &domain.User{ID: uuid.NewString(), Username: username, Role: domain.RoleAdmin, Active: true}
-	if err := s.db.CreateUser(ctx, u, hash); err != nil {
+	// The no-admin check and the insert must share one transaction:
+	// the outer NeedsSetup read is a hint only — without the in-tx
+	// recheck, two concurrent setups could both pass it and mint two
+	// admins from a single-use secret.
+	err = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		n, err := sqlite.ActiveAdminCountTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return domain.NewErr(403, "setup_complete", "initial setup has already been completed")
+		}
+		if err := sqlite.CreateUserInTx(ctx, tx, u, hash); err != nil {
+			return err
+		}
+		return audit(ctx, tx, domain.Actor{Type: "user", ID: u.ID, Name: u.Username},
+			requestID, "setup", "user", u.ID, nil,
+			map[string]any{"username": u.Username, "role": u.Role})
+	})
+	if err != nil {
 		return nil, err
 	}
-	// Audit the bootstrap.
-	_ = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
-		return audit(ctx, tx, domain.Actor{Type: "user", ID: u.ID, Name: u.Username},
-			requestID, "setup", "user", u.ID, nil, map[string]any{"username": u.Username, "role": u.Role})
-	})
 	// Seed the demo topology so the first sign-in isn't an empty graph.
 	if s.seedDemo {
 		s.SeedGraph(ctx, domain.Actor{Type: "user", ID: u.ID, Name: u.Username, Role: u.Role},
@@ -141,7 +155,7 @@ func (s *Service) Logout(ctx context.Context, sess *sqlite.Session) error {
 }
 
 // ChangePassword validates the current password and sets a new one,
-// revoking other sessions.
+// revoking all of the user's sessions (including the caller's).
 func (s *Service) ChangePassword(ctx context.Context, actor domain.Actor, currentPW, newPW, requestID string) error {
 	_, hash, err := s.db.GetUserWithHash(ctx, actor.ID)
 	if err != nil {
@@ -157,14 +171,15 @@ func (s *Service) ChangePassword(ctx context.Context, actor domain.Actor, curren
 	if err != nil {
 		return err
 	}
-	if err := s.db.SetUserPassword(ctx, actor.ID, newHash, false); err != nil {
-		return err
-	}
-	_ = s.db.RevokeUserSessions(ctx, actor.ID)
-	_ = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := sqlite.SetUserPasswordInTx(ctx, tx, actor.ID, newHash, false); err != nil {
+			return err
+		}
+		if err := sqlite.RevokeUserSessionsInTx(ctx, tx, actor.ID); err != nil {
+			return err
+		}
 		return audit(ctx, tx, actor, requestID, "password_change", "user", actor.ID, nil, nil)
 	})
-	return nil
 }
 
 // ---- Admin: users ----
@@ -197,13 +212,16 @@ func (s *Service) CreateUser(ctx context.Context, actor domain.Actor, username, 
 		ID: uuid.NewString(), Username: username, Role: role,
 		Active: true, MustReset: true,
 	}
-	if err := s.db.CreateUser(ctx, u, hash); err != nil {
-		return nil, err
-	}
-	_ = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+	err = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := sqlite.CreateUserInTx(ctx, tx, u, hash); err != nil {
+			return err
+		}
 		return audit(ctx, tx, actor, requestID, "create", "user", u.ID, nil,
 			map[string]any{"username": u.Username, "role": u.Role})
 	})
+	if err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -215,6 +233,10 @@ type UserInput struct {
 }
 
 // UpdateUser patches role/active/username with last-admin protection.
+// Read, guard, write, session revocation and audit share one
+// transaction — the write pool is serialized, so no other admin can be
+// demoted between the count and the update, and the mutation can never
+// commit without its audit event or session cleanup.
 func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string, in UserInput, requestID string) (*domain.User, error) {
 	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
 		return nil, domain.NewErr(403, "forbidden", "admin session required")
@@ -222,43 +244,53 @@ func (s *Service) UpdateUser(ctx context.Context, actor domain.Actor, id string,
 	if err := validate.Struct(in); err != nil {
 		return nil, err
 	}
-	u, err := s.db.GetUser(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	before := *u
-	if in.Username != nil {
-		u.Username = *in.Username
-	}
-	if in.Role != nil {
-		u.Role = *in.Role
-	}
-	if in.Active != nil {
-		u.Active = *in.Active
-	}
-	// Prevent removal or disabling of the last active admin.
-	demoting := before.Role == domain.RoleAdmin && (u.Role != domain.RoleAdmin || !u.Active)
-	if demoting {
-		n, err := s.db.ActiveAdminCount(ctx)
+	var u *domain.User
+	err := s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		u, err = sqlite.GetUserInTx(ctx, tx, id)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if n <= 1 {
-			return nil, domain.NewErr(422, "last_admin",
-				"cannot demote or disable the last active admin")
+		before := *u
+		if in.Username != nil {
+			u.Username = *in.Username
 		}
-	}
-	if err := s.db.UpdateUser(ctx, u); err != nil {
-		return nil, err
-	}
-	if !u.Active {
-		_ = s.db.RevokeUserSessions(ctx, u.ID)
-	}
-	_ = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		if in.Role != nil {
+			u.Role = *in.Role
+		}
+		if in.Active != nil {
+			u.Active = *in.Active
+		}
+		// Prevent removal or disabling of the last active admin. The
+		// count is read inside this tx: two concurrent demotions
+		// serialize on the single write connection, so the second one
+		// observes the first's commit and is rejected.
+		demoting := before.Role == domain.RoleAdmin && (u.Role != domain.RoleAdmin || !u.Active)
+		if demoting {
+			n, err := sqlite.ActiveAdminCountTx(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if n <= 1 {
+				return domain.NewErr(422, "last_admin",
+					"cannot demote or disable the last active admin")
+			}
+		}
+		if err := sqlite.UpdateUserInTx(ctx, tx, u); err != nil {
+			return err
+		}
+		if !u.Active {
+			if err := sqlite.RevokeUserSessionsInTx(ctx, tx, u.ID); err != nil {
+				return err
+			}
+		}
 		return audit(ctx, tx, actor, requestID, "update", "user", u.ID,
 			map[string]any{"username": before.Username, "role": before.Role, "active": before.Active},
 			map[string]any{"username": u.Username, "role": u.Role, "active": u.Active})
 	})
+	if err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -277,14 +309,15 @@ func (s *Service) ResetPassword(ctx context.Context, actor domain.Actor, userID,
 	if err != nil {
 		return err
 	}
-	if err := s.db.SetUserPassword(ctx, userID, hash, true); err != nil {
-		return err
-	}
-	_ = s.db.RevokeUserSessions(ctx, userID)
-	_ = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := sqlite.SetUserPasswordInTx(ctx, tx, userID, hash, true); err != nil {
+			return err
+		}
+		if err := sqlite.RevokeUserSessionsInTx(ctx, tx, userID); err != nil {
+			return err
+		}
 		return audit(ctx, tx, actor, requestID, "password_reset", "user", userID, nil, nil)
 	})
-	return nil
 }
 
 // ---- API tokens ----
@@ -321,13 +354,16 @@ func (s *Service) CreateAPIToken(ctx context.Context, actor domain.Actor, name s
 		Scopes: scopes, CreatedBy: actor.ID,
 		CreatedAt: time.Now().UTC(), ExpiresAt: expiresAt,
 	}
-	if err := s.db.CreateAPIToken(ctx, t, auth.HashToken(secret)); err != nil {
-		return nil, err
-	}
-	_ = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := sqlite.CreateAPITokenInTx(ctx, tx, t, auth.HashToken(secret)); err != nil {
+			return err
+		}
 		return audit(ctx, tx, actor, requestID, "create", "api_token", t.ID, nil,
 			map[string]any{"name": t.Name, "prefix": t.Prefix, "scopes": t.Scopes})
 	})
+	if err != nil {
+		return nil, err
+	}
 	return &CreatedToken{Token: t, Secret: secret}, nil
 }
 
@@ -335,13 +371,12 @@ func (s *Service) RevokeAPIToken(ctx context.Context, actor domain.Actor, id, re
 	if actor.Role != domain.RoleAdmin || actor.Type != "user" {
 		return domain.NewErr(403, "forbidden", "admin session required")
 	}
-	if err := s.db.RevokeAPIToken(ctx, id); err != nil {
-		return err
-	}
-	_ = s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := sqlite.RevokeAPITokenInTx(ctx, tx, id); err != nil {
+			return err
+		}
 		return audit(ctx, tx, actor, requestID, "revoke", "api_token", id, nil, nil)
 	})
-	return nil
 }
 
 // ResolveAPIToken maps a bearer token to an actor.

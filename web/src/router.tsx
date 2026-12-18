@@ -77,7 +77,7 @@ const auditSearch = v.object({
 });
 
 const settingsSearch = v.object({
-  tab: optEnum(["account", "users", "tokens", "kinds", "data", "audit"] as const),
+  tab: optEnum(["account", "users", "tokens", "data", "audit"] as const),
 });
 
 const resourceDetailSearch = v.object({
@@ -99,7 +99,9 @@ const impactSearch = v.object({
   contains: v.optional(
     v.pipe(
       v.unknown(),
-      v.transform((s) => (s === true || s === "true" ? true : undefined)),
+      v.transform((s) =>
+        s === true || s === "true" ? true : s === false || s === "false" ? false : undefined,
+      ),
     ),
   ),
 });

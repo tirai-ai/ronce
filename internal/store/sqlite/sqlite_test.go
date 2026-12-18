@@ -40,6 +40,27 @@ func insertResource(t *testing.T, db *sqlite.DB, p sqlite.CreateResourceParams) 
 	return r
 }
 
+func TestInMemorySharedPools(t *testing.T) {
+	// A :memory: database must be one store: the read pool has to see
+	// everything the write pool commits. A plain per-connection
+	// :memory: DSN would fork the schema.
+	sqlite.SetMigrations(migrations.FS)
+	db, err := sqlite.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatalf("open :memory:: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	insertResource(t, db, sqlite.CreateResourceParams{
+		ID: "m1", Kind: "server", Name: "mem", Source: domain.SourceManual})
+	r, err := db.GetResource(context.Background(), "m1")
+	if err != nil {
+		t.Fatalf("read pool cannot see write pool commit: %v", err)
+	}
+	if r.Name != "mem" {
+		t.Fatalf("got %q", r.Name)
+	}
+}
+
 func TestMigrationAndIntegrity(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()

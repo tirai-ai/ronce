@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { ArrowDown01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Command,
   CommandEmpty,
@@ -45,7 +46,11 @@ export function SearchableSelect({
         )}
       >
         <span className="line-clamp-1">{current?.label ?? placeholder}</span>
-        <ChevronDown className="size-3.5 shrink-0 opacity-50" />
+        <HugeiconsIcon
+          icon={ArrowDown01Icon}
+          strokeWidth={2}
+          className="size-3.5 shrink-0 opacity-50"
+        />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-44 p-0">
         <Command>
@@ -63,7 +68,9 @@ export function SearchableSelect({
                     setOpen(false);
                   }}
                 >
-                  <Check
+                  <HugeiconsIcon
+                    icon={Tick02Icon}
+                    strokeWidth={2}
                     className={cn("size-3.5", o.value === value ? "opacity-100" : "opacity-0")}
                   />
                   <span className="truncate">{o.label}</span>

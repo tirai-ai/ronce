@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { GitBranch, Moon, Sun } from "lucide-react";
+import { GitForkIcon, Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -104,7 +105,7 @@ export function CenteredShell({
         <div className="flex items-center justify-between">
           <Link to="/login" className="flex items-center gap-2.5">
             <span className="flex size-8 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30">
-              <GitBranch className="size-4" />
+              <HugeiconsIcon icon={GitForkIcon} strokeWidth={2} className="size-4" />
             </span>
             <span className="text-lg font-semibold tracking-tight">ronce</span>
           </Link>
@@ -114,7 +115,11 @@ export function CenteredShell({
             className="h-7 gap-1.5 px-2.5 text-xs text-muted-foreground"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           >
-            {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+            {theme === "dark" ? (
+              <HugeiconsIcon icon={Sun03Icon} strokeWidth={2} className="size-3.5" />
+            ) : (
+              <HugeiconsIcon icon={Moon02Icon} strokeWidth={2} className="size-3.5" />
+            )}
             Theme
           </Button>
         </div>

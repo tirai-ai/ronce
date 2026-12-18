@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Badge } from "@/components/ui/badge";
 
 export function TagsEditor({
@@ -42,7 +43,7 @@ export function TagsEditor({
             className="text-muted-foreground hover:text-foreground"
             onClick={() => onChange(tags.filter((x) => x !== t))}
           >
-            <X className="size-3" />
+            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3" />
           </button>
         </Badge>
       ))}

@@ -180,8 +180,20 @@ func newLoginLimiter(rate int, per time.Duration) *loginLimiter {
 func (l *loginLimiter) allow(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	b, ok := l.buckets[ip]
 	now := time.Now()
+	// Bound the map: evict stale buckets once it grows large so the
+	// limiter can't accumulate one entry per source IP forever.
+	if len(l.buckets) >= 4096 {
+		for k, b := range l.buckets {
+			if now.After(b.reset) {
+				delete(l.buckets, k)
+			}
+		}
+		if len(l.buckets) >= 4096 {
+			l.buckets = map[string]*bucket{}
+		}
+	}
+	b, ok := l.buckets[ip]
 	if !ok || now.After(b.reset) {
 		l.buckets[ip] = &bucket{tokens: l.rate - 1, reset: now.Add(l.per)}
 		return true

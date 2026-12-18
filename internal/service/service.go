@@ -147,6 +147,16 @@ func validProperties(raw json.RawMessage) error {
 	return checkNoSecrets(m)
 }
 
+// mustJSON marshals v for hashing; inputs that reach this point have
+// already been decoded/validated so marshal failure is a bug.
+func mustJSON(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(fmt.Sprintf("mustJSON: %v", err))
+	}
+	return b
+}
+
 func sourceFor(actor domain.Actor) string {
 	switch actor.Type {
 	case "token":
@@ -199,20 +209,11 @@ func (s *Service) CreateResource(ctx context.Context, actor domain.Actor, reques
 
 	reqHash := ""
 	if idemKey != "" {
-		h := sha256.New()
-		h.Write([]byte(fmt.Sprintf("%v", in)))
-		reqHash = hex.EncodeToString(h.Sum(nil))
-		rec, err := s.db.GetIdempotencyKey(ctx, idemKey, actor.ID, "create_resource")
-		if err != nil {
-			return 0, nil, err
-		}
-		if rec != nil {
-			if rec.RequestHash != reqHash {
-				return 0, nil, domain.NewErr(409, "idempotency_conflict",
-					"idempotency key was used with a different request")
-			}
-			return rec.StatusCode, rec.Response, nil
-		}
+		// Canonical request fingerprint. json.Marshal is deterministic
+		// for a given payload; %v on pointer fields would print memory
+		// addresses, making replays of identical bodies look different.
+		sum := sha256.Sum256(mustJSON(in))
+		reqHash = hex.EncodeToString(sum[:])
 	}
 
 	r := sqlite.CreateResourceParams{
@@ -246,7 +247,24 @@ func (s *Service) CreateResource(ctx context.Context, actor domain.Actor, reques
 	}
 
 	var created *domain.Resource
+	var replay *sqlite.IdemRecord
 	err := s.inWriteTx(ctx, func(tx *sql.Tx) error {
+		// The idempotency check lives inside the write transaction: the
+		// write pool is one connection, so check-then-act cannot race.
+		if idemKey != "" {
+			rec, err := sqlite.GetIdempotencyKeyTx(ctx, tx, idemKey, actor.ID, "create_resource")
+			if err != nil {
+				return err
+			}
+			if rec != nil {
+				if rec.RequestHash != reqHash {
+					return domain.NewErr(409, "idempotency_conflict",
+						"idempotency key was used with a different request")
+				}
+				replay = rec
+				return nil
+			}
+		}
 		var err error
 		created, err = sqlite.CreateResource(ctx, tx, r)
 		if err != nil {
@@ -267,6 +285,9 @@ func (s *Service) CreateResource(ctx context.Context, actor domain.Actor, reques
 	})
 	if err != nil {
 		return 0, nil, err
+	}
+	if replay != nil {
+		return replay.StatusCode, replay.Response, nil
 	}
 	body, _ := json.Marshal(map[string]any{"data": created})
 	return http.StatusCreated, body, nil
@@ -309,6 +330,14 @@ func (s *Service) UpdateResource(ctx context.Context, actor domain.Actor, reques
 			}
 			if !ok {
 				return domain.Errf(422, "unknown_kind", "resource kind %q is not registered", *in.Kind)
+			}
+			// Re-typing a resource must not strand incident edges: every
+			// active edge still has to satisfy the edge-rule matrix
+			// against the new kind.
+			if *in.Kind != cur.Kind {
+				if err := checkIncidentEdgesTx(ctx, tx, id, *in.Kind); err != nil {
+					return err
+				}
 			}
 			cur.Kind = *in.Kind
 		}
@@ -598,6 +627,58 @@ func (s *Service) kindExistsTx(ctx context.Context, tx *sql.Tx, name string) (bo
 	err := tx.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM resource_kinds WHERE name=?", name).Scan(&n)
 	return n > 0, err
+}
+
+// checkIncidentEdgesTx verifies that re-typing resource id to newKind
+// leaves every active incident edge inside the edge-rule matrix.
+func checkIncidentEdgesTx(ctx context.Context, tx *sql.Tx, id, newKind string) error {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT source_id, target_id, kind FROM relationships
+		 WHERE deleted_at IS NULL AND (source_id=? OR target_id=?)`, id, id)
+	if err != nil {
+		return err
+	}
+	type edge struct{ src, tgt, kind string }
+	var edges []edge
+	for rows.Next() {
+		var e edge
+		if err := rows.Scan(&e.src, &e.tgt, &e.kind); err != nil {
+			rows.Close()
+			return err
+		}
+		edges = append(edges, e)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	kindOf := func(endpoint string) (string, error) {
+		// The retyped resource's own endpoints see the NEW kind,
+		// including both sides of a self-edge.
+		if endpoint == id {
+			return newKind, nil
+		}
+		var k string
+		err := tx.QueryRowContext(ctx,
+			`SELECT kind FROM resources WHERE id=?`, endpoint).Scan(&k)
+		return k, err
+	}
+	for _, e := range edges {
+		srcKind, err := kindOf(e.src)
+		if err != nil {
+			return err
+		}
+		tgtKind, err := kindOf(e.tgt)
+		if err != nil {
+			return err
+		}
+		if !domain.EdgeAllowed(e.kind, srcKind, tgtKind) {
+			return domain.Errf(422, "kind_change_breaks_edge",
+				"changing kind to %q would violate %s edge %q→%q", newKind, e.kind, srcKind, tgtKind)
+		}
+	}
+	return nil
 }
 
 func isBuiltinRelKind(k string) bool {

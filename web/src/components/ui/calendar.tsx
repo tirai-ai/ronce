@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { DayPicker } from "react-day-picker";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -73,9 +74,17 @@ function Calendar({
       components={{
         Chevron: ({ orientation, className: c }) =>
           orientation === "left" ? (
-            <ChevronLeftIcon className={cn("size-4", c)} />
+            <HugeiconsIcon
+              icon={ArrowLeft01Icon}
+              strokeWidth={2}
+              className={cn("size-4", c)}
+            />
           ) : (
-            <ChevronRightIcon className={cn("size-4", c)} />
+            <HugeiconsIcon
+              icon={ArrowRight01Icon}
+              strokeWidth={2}
+              className={cn("size-4", c)}
+            />
           ),
         ...components,
       }}

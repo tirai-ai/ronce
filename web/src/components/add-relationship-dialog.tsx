@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpDown, ChevronDown, Plus, X } from "lucide-react";
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  ArrowUpDownIcon,
+  Cancel01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { KindBadge } from "@/components/badges";
 import { pairsToProps, type PropPair } from "@/components/properties-editor";
@@ -135,7 +141,7 @@ export function AddRelationshipDialog({
         aria-label="Change resource"
         onClick={() => setOther(null)}
       >
-        <X className="size-3.5" />
+        <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3.5" />
       </button>
     </div>
   ) : (
@@ -152,7 +158,7 @@ export function AddRelationshipDialog({
       {showTrigger && (
         <DialogTrigger asChild>
           <Button size="sm" variant="outline" className="gap-1.5">
-            <Plus className="size-3.5" /> Add
+            <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-3.5" /> Add
           </Button>
         </DialogTrigger>
       )}
@@ -170,7 +176,11 @@ export function AddRelationshipDialog({
             {direction === "out" ? selfCard : otherSlot}
             <div className="relative h-16 w-full">
               <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border" />
-              <ChevronDown className="absolute bottom-0 left-1/2 size-3.5 -translate-x-1/2 translate-y-1/2 text-muted-foreground" />
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                strokeWidth={2}
+                className="absolute bottom-0 left-1/2 size-3.5 -translate-x-1/2 translate-y-1/2 text-muted-foreground"
+              />
               <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
                 <Select
                   value={kind}
@@ -202,7 +212,7 @@ export function AddRelationshipDialog({
                 title="Flip direction"
                 onClick={() => setDirection((d) => (d === "out" ? "in" : "out"))}
               >
-                <ArrowUpDown className="size-3.5" />
+                <HugeiconsIcon icon={ArrowUpDownIcon} strokeWidth={2} className="size-3.5" />
               </Button>
             </div>
             {direction === "out" ? otherSlot : selfCard}
