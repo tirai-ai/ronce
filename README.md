@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="web/public/logo.png#gh-light-mode-only" alt="Ronce" width="112" />
+  <img src="web/public/logo-dark.png#gh-dark-mode-only" alt="Ronce" width="112" />
+</p>
+
 # Ronce
 
 Self-hosted infrastructure inventory and topology platform. A single
