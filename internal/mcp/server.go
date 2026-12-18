@@ -67,7 +67,8 @@ func New(svc *service.Service) (http.Handler, error) {
 			Extra:  map[string]any{"name": actor.Name},
 		}, nil
 	}
-	return sdkauth.RequireBearerToken(verifier, nil)(handler), nil
+	return sdkauth.RequireBearerToken(verifier,
+		&sdkauth.RequireBearerTokenOptions{AllowMissingExpiration: true})(handler), nil
 }
 
 // actorFrom builds the domain actor for a tool call from the verified

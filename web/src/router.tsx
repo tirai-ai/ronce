@@ -64,6 +64,25 @@ const topologySearch = v.object({
   drill: optEnum(OSI_LAYERS),
 });
 
+const impactSearch = v.object({
+  resource: v.optional(v.string()),
+  depth: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((s) => {
+        const n = Number(s);
+        return Number.isInteger(n) && n >= 1 && n <= 10 ? n : undefined;
+      }),
+    ),
+  ),
+  contains: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((s) => (s === true || s === "true" ? true : undefined)),
+    ),
+  ),
+});
+
 async function ensureSession(qc: QueryClient) {
   // Cheap session probe; /auth/me is the source of truth.
   const me = await qc.query({
@@ -128,6 +147,7 @@ export function buildRouter(queryClient: QueryClient) {
   const impactRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/impact",
+    validateSearch: (search) => v.parse(impactSearch, search),
     component: lazyRouteComponent(() => import("@/pages/impact"), "ImpactPage"),
   });
   const settingsRoute = createRoute({

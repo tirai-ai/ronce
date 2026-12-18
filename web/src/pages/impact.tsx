@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Zap } from "lucide-react";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -18,26 +18,31 @@ import { cn } from "@/lib/utils";
 import type { AnalysisResult, Page, Resource } from "@/lib/types";
 
 export function ImpactPage() {
-  const search = useSearch({ strict: false }) as { resource?: string };
-  const [selected, setSelected] = useState<Resource | null>(null);
-  const [depth, setDepth] = useState(5);
-  const [includeContains, setIncludeContains] = useState(false);
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/app/impact" });
+  const depth = search.depth ?? 5;
+  const includeContains = search.contains ?? false;
+  const selectedId = search.resource ?? "";
+
+  const update = (patch: Partial<typeof search>) => {
+    navigate({ to: "/impact", search: { ...search, ...patch }, replace: true });
+  };
 
   const { data: all } = useQuery({
     queryKey: ["resources-all"],
     queryFn: async () => (await api.get<Page<Resource>>("/resources" + qs({ limit: 500 }))).data,
   });
 
-  // Deep-link: /impact?resource=<id> preselects the target.
+  // Deep-link: /impact?resource=<id> resolves the target even before the list loads.
   const { data: preselect } = useQuery({
-    queryKey: ["resources", search.resource],
-    queryFn: async () => (await api.get<{ data: Resource }>(`/resources/${search.resource}`)).data,
-    enabled: !!search.resource,
+    queryKey: ["resources", selectedId],
+    queryFn: async () => (await api.get<{ data: Resource }>(`/resources/${selectedId}`)).data,
+    enabled: !!selectedId,
   });
 
-  useEffect(() => {
-    if (preselect) setSelected(preselect);
-  }, [preselect]);
+  const selected =
+    (all ?? []).find((r) => r.id === selectedId) ??
+    (preselect?.id === selectedId ? preselect : null);
 
   const { data: impact, isFetching } = useQuery({
     queryKey: ["blast-radius", selected?.id, depth, includeContains],
@@ -73,8 +78,8 @@ export function ImpactPage() {
             Target resource
           </label>
           <SearchableSelect
-            value={selected?.id ?? ""}
-            onValueChange={(v) => setSelected((all ?? []).find((r) => r.id === v) ?? null)}
+            value={selectedId}
+            onValueChange={(v) => update({ resource: v || undefined })}
             options={(all ?? []).map((r) => ({ value: r.id, label: `${r.name} (${r.kind})` }))}
             placeholder="Pick a resource…"
             searchPlaceholder="Search resources…"
@@ -85,7 +90,7 @@ export function ImpactPage() {
           <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
             Max depth
           </label>
-          <Select value={String(depth)} onValueChange={(v) => setDepth(Number(v))}>
+          <Select value={String(depth)} onValueChange={(v) => update({ depth: Number(v) })}>
             <SelectTrigger className="w-32 font-mono">
               <SelectValue />
             </SelectTrigger>
@@ -102,7 +107,7 @@ export function ImpactPage() {
           <Checkbox
             id="contains"
             checked={includeContains}
-            onCheckedChange={(v) => setIncludeContains(v === true)}
+            onCheckedChange={(v) => update({ contains: v === true || undefined })}
           />
           <Label htmlFor="contains" className="text-xs font-normal text-muted-foreground">
             Include <code className="font-mono">contains</code> (site/provider outage)
