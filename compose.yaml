@@ -21,10 +21,18 @@ services:
     environment:
       RONCE_ADDR: ":8080"
       RONCE_DB: /data/ronce.db
-      RONCE_SECURE_COOKIES: "true"
+      # Plain-HTTP deployments (internal/VPN, no TLS in front) need
+      # RONCE_SECURE_COOKIES=false in .env or login cannot stick.
+      RONCE_SECURE_COOKIES: "${RONCE_SECURE_COOKIES:-true}"
       RONCE_BOOTSTRAP_SECRET_FILE: /run/secrets/bootstrap_secret
       # Comma-separated origins allowed to call /mcp from browsers.
       # RONCE_ALLOWED_ORIGINS: "https://ronce.example.com"
+      # Google OAuth — all set via .env; empty keeps sign-in disabled.
+      # Also register <RONCE_PUBLIC_URL>/api/v1/auth/oauth/google/callback.
+      RONCE_PUBLIC_URL: ${RONCE_PUBLIC_URL:-}
+      RONCE_GOOGLE_CLIENT_ID: ${RONCE_GOOGLE_CLIENT_ID:-}
+      RONCE_GOOGLE_CLIENT_SECRET: ${RONCE_GOOGLE_CLIENT_SECRET:-}
+      RONCE_GOOGLE_DOMAINS: ${RONCE_GOOGLE_DOMAINS:-}
     secrets:
       - bootstrap_secret
     volumes:
@@ -62,9 +70,10 @@ services:
     networks:
       - internal
     ports:
-      # Loopback only: terminate TLS at your own reverse proxy before
-      # exposing this further.
-      - "127.0.0.1:${RONCE_PORT:-8080}:8080"
+      # Loopback by default: terminate TLS at your own reverse proxy
+      # before exposing this further. Set RONCE_BIND (e.g. 0.0.0.0 or a
+      # specific interface IP) + RONCE_PORT in .env to publish elsewhere.
+      - "${RONCE_BIND:-127.0.0.1}:${RONCE_PORT:-8080}:8080"
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
