@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Plus } from "lucide-react";
+import emptyIllustration from "@/assets/dashboard-empty.svg";
 import { KindBadge, StatusBadge, kindTones } from "@/components/badges";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -118,14 +119,14 @@ export function DashboardPage() {
       </div>
 
       <div className="grid gap-8 pt-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        <div className="flex flex-col lg:col-span-2">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="font-mono text-[11px] tracking-widest text-muted-foreground uppercase">
               Attention required
             </h2>
             <span className="font-mono text-[11px] text-amber-500">{gapList.length}</span>
           </div>
-          <div className="border-t border-border">
+          <div className="flex flex-1 flex-col border-t border-border">
             {gapList.slice(0, 10).map((g) => (
               <Link
                 key={g.resource.id}
@@ -144,7 +145,16 @@ export function DashboardPage() {
               </Link>
             ))}
             {gapList.length === 0 && (
-              <p className="py-8 text-sm text-muted-foreground">No documentation gaps.</p>
+              <div className="flex min-h-56 flex-1 flex-col items-center justify-center gap-4 py-10 text-center">
+                <img
+                  src={emptyIllustration}
+                  alt=""
+                  width={112}
+                  height={86}
+                  className="h-auto w-32"
+                />
+                <p className="text-sm text-muted-foreground">No documentation gaps.</p>
+              </div>
             )}
           </div>
         </div>

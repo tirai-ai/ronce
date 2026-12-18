@@ -38,9 +38,17 @@ import {
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { ENVS, OSI_LAYERS, STATUSES, type Kind, type Page, type Resource } from "@/lib/types";
+import {
+  ENVS,
+  layerTone,
+  OSI_LAYERS,
+  STATUSES,
+  type Kind,
+  type Page,
+  type Resource,
+} from "@/lib/types";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 10;
 
 export function InventoryPage() {
   const navigate = useNavigate();
@@ -55,7 +63,6 @@ export function InventoryPage() {
     kind: search.kind ?? "",
     environment: search.environment ?? "",
     status: search.status ?? "",
-    owner: search.owner ?? "",
     layer,
     q,
   };
@@ -91,7 +98,7 @@ export function InventoryPage() {
   });
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["resources", filters, cursor],
+    queryKey: ["resources", filters, cursor, PAGE_SIZE],
     queryFn: async () =>
       await api.get<Page<Resource>>(
         "/resources" + qs({ ...filters, cursor: cursor || undefined, limit: PAGE_SIZE }),
@@ -100,6 +107,7 @@ export function InventoryPage() {
   });
 
   const rows = data?.data ?? [];
+  const kindLayers = new Map((kinds ?? []).map((kind) => [kind.name, kind.osi_layer ?? "infra"]));
 
   const envCount = new Set(rows.map((r) => r.environment).filter(Boolean)).size;
 
@@ -109,7 +117,7 @@ export function InventoryPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Inventory</h1>
           <p className="text-sm text-muted-foreground">
-            {rows.length} resources across {envCount || "—"} environments
+            Showing {rows.length} resources across {envCount || "—"} environments
           </p>
         </div>
         {canWrite && <CreateResourceDialog kinds={kinds ?? []} />}
@@ -149,12 +157,6 @@ export function InventoryPage() {
           options={STATUSES}
           onChange={(v) => setFilter("status", v)}
         />
-        <Input
-          className="h-8 w-40 text-xs"
-          placeholder="Owner"
-          value={filters.owner}
-          onChange={(e) => setFilter("owner", e.target.value)}
-        />
       </div>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
@@ -165,14 +167,14 @@ export function InventoryPage() {
               <TableHead className="h-auto w-32 px-4 py-3 text-xs text-muted-foreground">
                 Kind
               </TableHead>
+              <TableHead className="h-auto w-24 px-4 py-3 text-xs text-muted-foreground">
+                Layer
+              </TableHead>
               <TableHead className="h-auto w-32 px-4 py-3 text-xs text-muted-foreground">
                 Environment
               </TableHead>
               <TableHead className="h-auto w-24 px-4 py-3 text-xs text-muted-foreground">
                 Status
-              </TableHead>
-              <TableHead className="h-auto w-36 px-4 py-3 text-xs text-muted-foreground">
-                Owner
               </TableHead>
               <TableHead className="h-auto px-4 py-3 text-xs text-muted-foreground">Tags</TableHead>
               <TableHead className="h-auto w-24 px-4 py-3 text-right text-xs text-muted-foreground">
@@ -180,56 +182,72 @@ export function InventoryPage() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody className={cn(isFetching && "opacity-50 transition-opacity")}>
-            {rows.map((r) => (
-              <TableRow
-                key={r.id}
-                className="cursor-pointer"
-                onClick={() => navigate({ to: "/resources/$id", params: { id: r.id } })}
-              >
-                <TableCell
-                  className={cn(
-                    "px-4 py-3 font-medium",
-                    r.status === "retired" && "text-muted-foreground line-through",
-                  )}
+          <TableBody>
+            {rows.map((r) => {
+              const resourceLayer = kindLayers.get(r.kind);
+              return (
+                <TableRow
+                  key={r.id}
+                  className="cursor-pointer"
+                  onClick={() => navigate({ to: "/resources/$id", params: { id: r.id } })}
                 >
-                  <Link
-                    to="/resources/$id"
-                    params={{ id: r.id }}
-                    className="hover:underline"
-                    onClick={(e) => e.stopPropagation()}
+                  <TableCell
+                    className={cn(
+                      "px-4 py-3 font-medium",
+                      r.status === "retired" && "text-muted-foreground line-through",
+                    )}
                   >
-                    {r.name}
-                  </Link>
-                </TableCell>
-                <TableCell className="px-4 py-3">
-                  <KindBadge kind={r.kind} />
-                </TableCell>
-                <TableCell className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                  {r.environment || "—"}
-                </TableCell>
-                <TableCell className="px-4 py-3">
-                  <StatusBadge status={r.status} />
-                </TableCell>
-                <TableCell className="px-4 py-3 text-xs text-muted-foreground">
-                  {r.owner || "—"}
-                </TableCell>
-                <TableCell className="max-w-48 space-x-1 px-4 py-3">
-                  {(r.tags ?? []).map((t) => (
-                    <Badge
-                      key={t}
-                      variant="secondary"
-                      className="rounded font-mono text-[11px] font-normal text-muted-foreground"
+                    <Link
+                      to="/resources/$id"
+                      params={{ id: r.id }}
+                      className="hover:underline"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      {t}
-                    </Badge>
-                  ))}
-                </TableCell>
-                <TableCell className="px-4 py-3 text-right font-mono text-xs text-muted-foreground">
-                  {r.source}
-                </TableCell>
-              </TableRow>
-            ))}
+                      {r.name}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <KindBadge kind={r.kind} />
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    {resourceLayer ? (
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "font-mono text-[10px] uppercase",
+                          layerTone[resourceLayer].card,
+                          layerTone[resourceLayer].text,
+                        )}
+                      >
+                        {resourceLayer}
+                      </Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                    {r.environment || "—"}
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <StatusBadge status={r.status} />
+                  </TableCell>
+                  <TableCell className="max-w-48 space-x-1 px-4 py-3">
+                    {(r.tags ?? []).map((t) => (
+                      <Badge
+                        key={t}
+                        variant="secondary"
+                        className="rounded font-mono text-[11px] font-normal text-muted-foreground"
+                      >
+                        {t}
+                      </Badge>
+                    ))}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right font-mono text-xs text-muted-foreground">
+                    {r.source}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
             {!isLoading && rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7} className="py-12 text-center text-sm text-muted-foreground">
@@ -264,7 +282,6 @@ export function InventoryPage() {
           </Button>
         </div>
       </div>
-      {isFetching && <p className="text-xs text-muted-foreground">Refreshing…</p>}
     </div>
   );
 }

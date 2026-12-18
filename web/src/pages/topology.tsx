@@ -4,16 +4,20 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Background,
   BackgroundVariant,
+  BaseEdge,
   Controls,
   Handle,
   MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
+  getSmoothStepPath,
   useEdgesState,
+  useNodesInitialized,
   useNodesState,
   useReactFlow,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -31,6 +35,7 @@ import {
   layerTone,
   OSI_LAYERS,
   type Kind,
+  type NeighborResult,
   type OSILayer,
   type Page,
   type Resource,
@@ -45,6 +50,40 @@ type RNode = Node<{
   tone?: string;
 }>;
 
+const NODE_WIDTH = 216;
+const NODE_HEIGHT = 76;
+
+type Point = { x: number; y: number };
+type RoutedEdge = Edge<{ points: Point[]; labelPosition: Point }>;
+
+function TopologyEdge(props: EdgeProps<RoutedEdge>) {
+  const { sourceX, sourceY, targetX, targetY, data } = props;
+  const points = data?.points;
+  const start = points?.[0];
+  const end = points?.at(-1);
+  // Use the computed route until a node is moved manually.
+  const routeIsCurrent =
+    start &&
+    end &&
+    Math.hypot(start.x - sourceX, start.y - sourceY) < 6 &&
+    Math.hypot(end.x - targetX, end.y - targetY) < 6;
+  const [fallbackPath, fallbackX, fallbackY] = getSmoothStepPath(props);
+  const path =
+    routeIsCurrent && points
+      ? points.map((point, i) => `${i === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ")
+      : fallbackPath;
+  return (
+    <BaseEdge
+      {...props}
+      path={path}
+      labelX={routeIsCurrent ? data?.labelPosition.x : fallbackX}
+      labelY={routeIsCurrent ? data?.labelPosition.y : fallbackY}
+    />
+  );
+}
+
+const edgeTypes = { topology: TopologyEdge };
+
 type GNode = Node<{ label: string; count: number; layer: OSILayer; drilled: boolean }>;
 
 const statusDot: Record<string, string> = {
@@ -58,12 +97,13 @@ function ResourceNode({ data, selected }: NodeProps<RNode>) {
   return (
     <div
       className={cn(
-        "w-48 rounded-xl border bg-card p-3 text-left shadow-md transition",
+        "flex flex-col justify-center rounded-xl border bg-card px-3 text-left shadow-md transition",
         data.tone && cn("border-l-4", data.tone),
         selected
           ? "border-indigo-500 shadow-lg ring-4 ring-indigo-500/15"
           : "border-border hover:border-indigo-500/60",
       )}
+      style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
     >
       <Handle type="target" position={Position.Left} className="!bg-muted-foreground" />
       <Handle type="source" position={Position.Right} className="!bg-muted-foreground" />
@@ -129,22 +169,53 @@ async function layout(
     byLayer.set(l, list);
   }
 
-  const PAD = "[top=48,left=20,bottom=20,right=20]";
+  const PAD = "[top=52,left=28,bottom=28,right=28]";
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "80",
-      "elk.spacing.nodeNode": "40",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "100",
+      "elk.spacing.nodeNode": "36",
+      "elk.spacing.edgeNode": "20",
+      "elk.spacing.edgeEdge": "14",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
     },
     children: LAYER_ORDER.filter((l) => byLayer.has(l)).map((l) => ({
       id: `band-${l}`,
       layoutOptions: { "elk.padding": PAD },
-      children: (byLayer.get(l) ?? []).map((n) => ({ id: n.id, width: 192, height: 64 })),
+      children: (byLayer.get(l) ?? []).map((n) => ({
+        id: n.id,
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+        layoutOptions: { "elk.portConstraints": "FIXED_POS" },
+        ports: [
+          {
+            id: `${n.id}:in`,
+            x: 0,
+            y: NODE_HEIGHT / 2,
+            width: 0,
+            height: 0,
+            layoutOptions: { "elk.port.side": "WEST" },
+          },
+          {
+            id: `${n.id}:out`,
+            x: NODE_WIDTH,
+            y: NODE_HEIGHT / 2,
+            width: 0,
+            height: 0,
+            layoutOptions: { "elk.port.side": "EAST" },
+          },
+        ],
+      })),
     })),
-    edges: edges.map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
+    edges: edges.map((e) => ({
+      id: e.id,
+      sources: [`${e.source}:out`],
+      targets: [`${e.target}:in`],
+      labels: [{ text: String(e.label), width: String(e.label).length * 7 + 12, height: 20 }],
+    })),
   };
   const result = await elk.layout(graph);
 
@@ -172,7 +243,30 @@ async function layout(
       out.push(n);
     }
   }
-  return { nodes: out, edges };
+  const routes = new Map((result.edges ?? []).map((edge) => [edge.id, edge]));
+  const routedEdges = edges.map((edge) => {
+    const route = routes.get(edge.id);
+    const section = route?.sections?.[0];
+    const label = route?.labels?.[0];
+    if (!section || !label) return edge;
+    // ELK coordinates are relative to the edge's common ancestor.
+    const container = result.children?.find((group) => group.id === route.container);
+    const absolute = (point: Point) => ({
+      x: point.x + (container?.x ?? 0),
+      y: point.y + (container?.y ?? 0),
+    });
+    return {
+      ...edge,
+      data: {
+        points: [section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map(absolute),
+        labelPosition: absolute({
+          x: (label.x ?? 0) + (label.width ?? 0) / 2,
+          y: (label.y ?? 0) + (label.height ?? 0) / 2,
+        }),
+      },
+    };
+  });
+  return { nodes: out, edges: routedEdges };
 }
 
 const LAYER_ORDER: OSILayer[] = ["L7", "L4", "L3", "infra"];
@@ -198,10 +292,10 @@ function layerLayout(
   const kept = nodes.filter((n) => visible.has(bandOf(n)));
   const keptIds = new Set(kept.map((n) => n.id));
 
-  const W = 192,
-    H = 64,
-    GAP_X = 32,
-    GAP_Y = 28,
+  const W = NODE_WIDTH,
+    H = NODE_HEIGHT,
+    GAP_X = 80,
+    GAP_Y = 36,
     COLS = drill ? 6 : 4,
     PAD_X = 20,
     PAD_TOP = 44,
@@ -458,29 +552,35 @@ function FlowCanvas({
     );
   }, [nodes, selParam, setNodes]);
 
-  // Zoom to ?sel= only on first application (e.g. arriving from resource
-  // detail) — later clicks shouldn't yank the viewport.
-  const didZoom = useRef(false);
+  const nodesInitialized = useNodesInitialized();
+  const focusedNode = useRef<string | null>(null);
+  const focusNode = useCallback(
+    (id: string) => {
+      focusedNode.current = id;
+      void rf.fitView({
+        nodes: [{ id }],
+        padding: { top: "15%", bottom: "10%", left: "8%", right: "35%" },
+        duration: 400,
+        maxZoom: 1.5,
+      });
+    },
+    [rf],
+  );
+
+  // Also focus URL-driven selections once their nodes have been measured.
   useEffect(() => {
-    if (!selParam || didZoom.current || !nodes.some((n) => n.id === selParam)) return;
-    didZoom.current = true;
-    let tries = 0;
-    let t: ReturnType<typeof setTimeout>;
-    const zoom = () => {
-      const n = rf.getNode(selParam);
-      if (n?.measured?.width) {
-        t = setTimeout(
-          () =>
-            rf.fitView({ nodes: [{ id: selParam }], padding: 0.5, duration: 400, maxZoom: 1.5 }),
-          150,
-        );
-      } else if (++tries < 20) {
-        t = setTimeout(zoom, 100);
-      }
-    };
-    t = setTimeout(zoom, 100);
-    return () => clearTimeout(t);
-  }, [selParam, nodes, rf]);
+    if (!selParam) {
+      focusedNode.current = null;
+      return;
+    }
+    if (
+      nodesInitialized &&
+      focusedNode.current !== selParam &&
+      nodes.some((n) => n.id === selParam)
+    ) {
+      focusNode(selParam);
+    }
+  }, [selParam, nodesInitialized, nodes, focusNode]);
 
   useEffect(() => {
     let alive = true;
@@ -497,9 +597,16 @@ function FlowCanvas({
         id: e.id || `${e.source_id}->${e.target_id}:${e.kind}`,
         source: e.source_id,
         target: e.target_id,
+        type: "topology",
         label: e.kind,
-        labelStyle: { fontSize: 10, fontFamily: "JetBrains Mono, monospace" },
-        labelBgStyle: { fill: "transparent" },
+        labelStyle: {
+          fontSize: 10,
+          fontFamily: "JetBrains Mono, monospace",
+          fill: "var(--muted-foreground)",
+        },
+        labelBgStyle: { fill: "var(--card)" },
+        labelBgPadding: [4, 3],
+        labelBgBorderRadius: 4,
         animated: e.kind === "depends_on",
         style:
           e.kind === "depends_on"
@@ -526,6 +633,7 @@ function FlowCanvas({
   const onNodeClick = useCallback(
     (_: unknown, node: Node) => {
       if (node.type === "resource") {
+        focusNode(node.id);
         onSelectNode(node.id);
       } else if (
         view === "layers" &&
@@ -536,7 +644,7 @@ function FlowCanvas({
         onDrill(node.data.layer as OSILayer);
       }
     },
-    [onDrill, onSelectNode, view],
+    [focusNode, onDrill, onSelectNode, view],
   );
 
   // Populated bands drive the drill breadcrumb's prev/next targets.
@@ -558,14 +666,20 @@ function FlowCanvas({
     [topology, selected],
   );
 
-  const selectedEdgeCount = useMemo(
-    () =>
-      selected
-        ? (topology.edges ?? []).filter((e) => e.source_id === selected || e.target_id === selected)
-            .length
-        : 0,
-    [topology, selected],
-  );
+  const {
+    data: neighbors,
+    isPending: neighborsLoading,
+    isError: neighborsError,
+  } = useQuery({
+    queryKey: ["neighbors", selected],
+    queryFn: async () =>
+      (await api.get<{ data: NeighborResult }>(`/resources/${selected}/neighbors`)).data,
+    enabled: Boolean(selectedNode),
+  });
+  const connections = neighbors?.edges ?? [];
+  const neighborResources = new Map((neighbors?.nodes ?? []).map((node) => [node.id, node]));
+  if (selectedNode) neighborResources.set(selectedNode.id, selectedNode);
+  const visibleNodeIds = new Set(nodes.map((node) => node.id));
 
   return (
     <div className="relative h-full w-full">
@@ -573,6 +687,7 @@ function FlowCanvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={onNodeClick}
@@ -629,10 +744,10 @@ function FlowCanvas({
 
       {/* Floating inspector */}
       {selectedNode && (
-        <div className="absolute top-24 right-4 bottom-4 z-10 flex w-72 flex-col justify-between overflow-auto rounded-2xl border border-border bg-card/95 p-5 shadow-2xl backdrop-blur-md">
-          <div className="space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div>
+        <div className="absolute top-24 right-4 bottom-4 z-10 flex w-72 flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-5 shadow-2xl backdrop-blur-md">
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
+            <div className="flex shrink-0 items-start justify-between gap-2">
+              <div className="min-w-0">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                   Selected node
                 </div>
@@ -640,7 +755,7 @@ function FlowCanvas({
               </div>
               <StatusBadge status={selectedNode.status} />
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex shrink-0 flex-wrap gap-1.5">
               <KindBadge kind={selectedNode.kind} />
               {selectedNode.environment && (
                 <Badge variant="secondary" className="font-mono text-xs font-normal">
@@ -653,14 +768,16 @@ function FlowCanvas({
                 </Badge>
               )}
             </div>
-            <div className="space-y-2 border-t border-border pt-3 text-xs">
+            <div className="shrink-0 space-y-2 border-t border-border pt-3 text-xs">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Owner</span>
                 <span className="font-medium">{selectedNode.owner || "—"}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Connections</span>
-                <span className="font-mono">{selectedEdgeCount} edges</span>
+                <span className="font-mono">
+                  {neighbors ? `${connections.length}${neighbors.truncated ? "+" : ""} edges` : "—"}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Criticality</span>
@@ -674,8 +791,81 @@ function FlowCanvas({
                 </span>
               </div>
             </div>
+            <section className="flex min-h-0 flex-1 flex-col gap-2 border-t border-border pt-3">
+              <h3 className="shrink-0 text-xs font-semibold">Direct connections</h3>
+              {neighborsLoading && <Skeleton className="h-12 w-full" />}
+              {neighborsError && (
+                <p className="text-xs text-muted-foreground">Could not load connections.</p>
+              )}
+              {neighbors && connections.length === 0 && (
+                <p className="text-xs text-muted-foreground">No direct connections.</p>
+              )}
+              <ul
+                key={selectedNode.id}
+                className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1"
+              >
+                {connections.map((edge) => {
+                  const outgoing = edge.source_id === selectedNode.id;
+                  const otherId = outgoing ? edge.target_id : edge.source_id;
+                  const other = neighborResources.get(otherId);
+                  const name = other?.name ?? otherId;
+                  const inView = visibleNodeIds.has(otherId);
+                  const cardClass =
+                    "block w-full cursor-pointer space-y-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-2 text-left transition-colors hover:border-indigo-500/60 hover:bg-muted/70 focus-visible:outline-none focus-visible:border-indigo-500";
+                  const content = (
+                    <>
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-xs font-medium">{name}</span>
+                        {other && <KindBadge kind={other.kind} />}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                        <span className={outgoing ? "text-indigo-500" : "text-emerald-500"}>
+                          {otherId === selectedNode.id
+                            ? "Self"
+                            : outgoing
+                              ? "→ Outgoing"
+                              : "← Incoming"}
+                        </span>
+                        <span className="text-muted-foreground">{edge.kind}</span>
+                      </span>
+                    </>
+                  );
+                  return (
+                    <li key={edge.id}>
+                      {inView ? (
+                        <button
+                          type="button"
+                          className={cardClass}
+                          title={name}
+                          onClick={() => {
+                            focusNode(otherId);
+                            onSelectNode(otherId);
+                          }}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <Link
+                          to="/resources/$id"
+                          params={{ id: otherId }}
+                          title={name}
+                          className={cardClass}
+                        >
+                          {content}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {neighbors?.truncated && (
+                <p className="text-xs text-muted-foreground">
+                  Showing the first {connections.length} connections.
+                </p>
+              )}
+            </section>
           </div>
-          <div className="mt-4 space-y-2">
+          <div className="mt-4 shrink-0 space-y-2">
             <Button variant="outline" size="sm" className="w-full" asChild>
               <Link to="/impact" search={{ resource: selectedNode.id }}>
                 Analyze blast radius

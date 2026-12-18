@@ -20,7 +20,7 @@ import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import type { AuditEvent, Page } from "@/lib/types";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 const ACTIONS = [
   "create",
@@ -203,7 +203,7 @@ export function AuditPage() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody className={cn(isFetching && "opacity-50 transition-opacity")}>
+          <TableBody>
             {rows.map((e) => (
               <AuditRow key={e.id} event={e} />
             ))}

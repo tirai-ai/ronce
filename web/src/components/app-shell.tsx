@@ -152,18 +152,18 @@ export function AppShell() {
           })}
         </nav>
 
-        <div className="flex items-center justify-between border-t border-border p-3">
+        <div className="flex items-center gap-1 border-t border-border p-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-2.5 rounded-md px-1 py-0.5 text-left transition hover:bg-accent/60">
-                <span className="flex size-7 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-semibold text-indigo-500 ring-1 ring-indigo-500/25">
+              <button className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition hover:bg-accent/60">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-xs font-semibold text-indigo-500 ring-1 ring-indigo-500/25">
                   {me?.user?.username?.slice(0, 2).toUpperCase() ?? "?"}
                 </span>
-                <span className="leading-tight">
-                  <span className="block max-w-28 truncate text-xs font-medium">
+                <span className="min-w-0 leading-tight">
+                  <span className="block truncate text-xs font-medium">
                     {me?.user?.username}
                   </span>
-                  <span className="block text-[11px] text-muted-foreground">
+                  <span className="block truncate text-[11px] text-muted-foreground">
                     role: {me?.user?.role}
                   </span>
                 </span>
