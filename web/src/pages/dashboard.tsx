@@ -211,10 +211,18 @@ export function DashboardPage() {
             )}
           </div>
           <div className="mt-6 border-t border-border pt-3">
-            <h2 className="mb-3 font-mono text-[11px] tracking-widest text-muted-foreground uppercase">
-              Inventory
-            </h2>
-            {kindCounts.map(([kind, n]) => {
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2 className="font-mono text-[11px] tracking-widest text-muted-foreground uppercase">
+                Inventory
+              </h2>
+              <Link
+                to="/inventory"
+                className="font-mono text-[11px] text-indigo-500 hover:underline"
+              >
+                all →
+              </Link>
+            </div>
+            {kindCounts.slice(0, 8).map(([kind, n]) => {
               const tones = kindTones[kind] ?? { text: "text-zinc-500", bar: "bg-zinc-500/80" };
               return (
                 <Link

@@ -1,3 +1,28 @@
+import {
+  ApiIcon,
+  AppWindowIcon,
+  ArchiveIcon,
+  BalanceScaleIcon,
+  BoxesIcon,
+  Building03Icon,
+  Cabinet01Icon,
+  Certificate01Icon,
+  CloudServerIcon,
+  ComputerIcon,
+  ContainerIcon,
+  CubeIcon,
+  DatabaseIcon,
+  EthernetPortIcon,
+  FirewallIcon,
+  GlobeIcon,
+  InternetIcon,
+  MapsIcon,
+  NetworkIcon,
+  RouterIcon,
+  ServerStack01Icon,
+  ServiceIcon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +66,42 @@ export function KindBadge({ kind }: { kind: string }) {
     <Badge variant="secondary" className={cn("font-mono text-xs", kindColors[kind])}>
       {kind}
     </Badge>
+  );
+}
+
+// Kind → glyph, tinted with the kindTones hues. Unmapped kinds fall back
+// to a generic cube.
+const kindIcons: Record<string, IconSvgElement> = {
+  provider: CloudServerIcon,
+  region: MapsIcon,
+  site: Building03Icon,
+  network: NetworkIcon,
+  subnet: RouterIcon,
+  server: ServerStack01Icon,
+  vm: ComputerIcon,
+  cluster: BoxesIcon,
+  container: ContainerIcon,
+  storage: Cabinet01Icon,
+  backup: ArchiveIcon,
+  ip_address: InternetIcon,
+  load_balancer: BalanceScaleIcon,
+  firewall: FirewallIcon,
+  port_listener: EthernetPortIcon,
+  application: AppWindowIcon,
+  service: ServiceIcon,
+  database: DatabaseIcon,
+  dns_record: GlobeIcon,
+  certificate: Certificate01Icon,
+  api_endpoint: ApiIcon,
+};
+
+export function KindIcon({ kind, className }: { kind: string; className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={kindIcons[kind] ?? CubeIcon}
+      strokeWidth={2}
+      className={cn("size-3.5", kindTones[kind]?.text ?? "text-muted-foreground", className)}
+    />
   );
 }
 

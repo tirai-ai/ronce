@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowDown01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -25,7 +25,7 @@ export function SearchableSelect({
 }: {
   value: string;
   onValueChange: (v: string) => void;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: string; icon?: ReactNode }[];
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
@@ -45,7 +45,10 @@ export function SearchableSelect({
           className,
         )}
       >
-        <span className="line-clamp-1">{current?.label ?? placeholder}</span>
+        <span className="flex min-w-0 items-center gap-2 line-clamp-1">
+          {current?.icon}
+          {current?.label ?? placeholder}
+        </span>
         <HugeiconsIcon
           icon={ArrowDown01Icon}
           strokeWidth={2}
@@ -73,6 +76,7 @@ export function SearchableSelect({
                     strokeWidth={2}
                     className={cn("size-3.5", o.value === value ? "opacity-100" : "opacity-0")}
                   />
+                  {o.icon}
                   <span className="truncate">{o.label}</span>
                 </CommandItem>
               ))}

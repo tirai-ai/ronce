@@ -1,15 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Add01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
+  Layers01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
-import { KindBadge, StatusBadge } from "@/components/badges";
+import { KindBadge, KindIcon, StatusBadge } from "@/components/badges";
 import { pairsToProps, PropertiesEditor, type PropPair } from "@/components/properties-editor";
 import { TagsEditor } from "@/components/tags-editor";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -158,6 +159,17 @@ export function InventoryPage() {
           label="Kind"
           value={filters.kind}
           options={(kinds ?? []).map((k) => k.name)}
+          renderIcon={(k) =>
+            k === "__all__" ? (
+              <HugeiconsIcon
+                icon={Layers01Icon}
+                strokeWidth={2}
+                className="size-3.5 text-muted-foreground"
+              />
+            ) : (
+              <KindIcon kind={k} />
+            )
+          }
           onChange={(v) => setFilter("kind", v)}
         />
         <SelectFilter
@@ -329,12 +341,14 @@ function SelectFilter({
   value,
   options,
   labels,
+  renderIcon,
   onChange,
 }: {
   label: string;
   value: string;
   options: readonly string[];
   labels?: Record<string, string>;
+  renderIcon?: (option: string) => ReactNode;
   onChange: (v: string) => void;
 }) {
   return (
@@ -342,8 +356,8 @@ function SelectFilter({
       value={value || "__all__"}
       onValueChange={(v) => onChange(v === "__all__" ? "" : v)}
       options={[
-        { value: "__all__", label: `All ${label.toLowerCase()}` },
-        ...options.map((o) => ({ value: o, label: labels?.[o] ?? o })),
+        { value: "__all__", label: `All ${label.toLowerCase()}`, icon: renderIcon?.("__all__") },
+        ...options.map((o) => ({ value: o, label: labels?.[o] ?? o, icon: renderIcon?.(o) })),
       ]}
       placeholder={label}
       searchPlaceholder={`Search ${label.toLowerCase()}…`}
@@ -413,7 +427,7 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
               <SelectContent>
                 {kinds.map((k) => (
                   <SelectItem key={k.name} value={k.name}>
-                    {k.name}
+                    <KindIcon kind={k.name} /> {k.name}
                   </SelectItem>
                 ))}
               </SelectContent>
