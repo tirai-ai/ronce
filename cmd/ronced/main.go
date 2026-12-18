@@ -53,7 +53,7 @@ func loadDotEnv(path string) {
 		}
 		val = strings.Trim(strings.TrimSpace(val), `"'`)
 		if _, set := os.LookupEnv(key); !set {
-			os.Setenv(key, val)
+			_ = os.Setenv(key, val)
 		}
 	}
 }

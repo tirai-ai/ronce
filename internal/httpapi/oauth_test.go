@@ -131,7 +131,7 @@ func TestOAuthBeginRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 302 {
 		t.Fatalf("begin status = %d, want 302", resp.StatusCode)
 	}
@@ -167,7 +167,7 @@ func TestOAuthCallbackStateGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 302 || resp.Header.Get("Location") != "/login?error=oauth_state" {
 		t.Fatalf("forged state: %d → %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -180,7 +180,7 @@ func TestOAuthCallbackStateGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.Header.Get("Location") != "/login?error=oauth_state" {
 		t.Fatalf("mismatched state: → %s", resp.Header.Get("Location"))
 	}
@@ -209,7 +209,7 @@ func TestOAuthCallbackSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 302 || resp.Header.Get("Location") != "/" {
 		t.Fatalf("callback: %d → %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -257,7 +257,7 @@ func TestOAuthCallbackErrorMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.Header.Get("Location") != "/login?error=oauth_denied" {
 		t.Fatalf("denied: → %s", resp.Header.Get("Location"))
 	}
