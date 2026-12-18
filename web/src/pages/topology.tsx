@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -16,6 +16,7 @@ import {
   useNodesInitialized,
   useNodesState,
   useReactFlow,
+  type Connection,
   type Edge,
   type EdgeProps,
   type Node,
@@ -23,13 +24,15 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
-import { ChevronDown, ChevronUp, Layers } from "lucide-react";
+import { ChevronDown, ChevronUp, Layers, Plus } from "lucide-react";
+import { AddRelationshipDialog } from "@/components/add-relationship-dialog";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, qs } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import {
   layerTone,
@@ -93,7 +96,7 @@ const statusDot: Record<string, string> = {
   retired: "bg-zinc-500",
 };
 
-function ResourceNode({ data, selected }: NodeProps<RNode>) {
+function ResourceNode({ data, selected, isConnectable }: NodeProps<RNode>) {
   return (
     <div
       className={cn(
@@ -105,8 +108,18 @@ function ResourceNode({ data, selected }: NodeProps<RNode>) {
       )}
       style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
     >
-      <Handle type="target" position={Position.Left} className="!bg-muted-foreground" />
-      <Handle type="source" position={Position.Right} className="!bg-muted-foreground" />
+      <Handle
+        type="target"
+        position={Position.Left}
+        isConnectable={isConnectable}
+        className="!bg-muted-foreground"
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        isConnectable={isConnectable}
+        className="!bg-muted-foreground"
+      />
       <div className="flex items-center justify-between">
         <span className="truncate text-sm font-semibold">{data.label}</span>
         <span
@@ -535,6 +548,21 @@ function FlowCanvas({
   onDrill: (l: OSILayer | null) => void;
   onSelectNode: (id: string | null) => void;
 }) {
+  const { data: me } = useMe();
+  const canWrite = me?.user?.role === "admin" || me?.user?.role === "editor";
+  const [relationship, setRelationship] = useState<{ source: Resource; target?: Resource } | null>(
+    null,
+  );
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      if (!canWrite || connection.source === connection.target) return;
+      const source = topology.nodes?.find((node) => node.id === connection.source);
+      const target = topology.nodes?.find((node) => node.id === connection.target);
+      if (source && target) setRelationship({ source, target });
+    },
+    [canWrite, topology.nodes],
+  );
+
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
@@ -690,6 +718,9 @@ function FlowCanvas({
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        nodesConnectable={canWrite}
+        isValidConnection={(connection) => connection.source !== connection.target}
+        onConnect={onConnect}
         onNodeClick={onNodeClick}
         onPaneClick={() => onSelectNode(null)}
         fitView
@@ -699,6 +730,18 @@ function FlowCanvas({
         <MiniMap pannable zoomable position="bottom-right" className="!bg-card" />
         <Controls position="bottom-left" />
       </ReactFlow>
+
+      {canWrite && relationship && (
+        <AddRelationshipDialog
+          resource={relationship.source}
+          presetOther={relationship.target}
+          open
+          showTrigger={false}
+          onOpenChange={(open) => {
+            if (!open) setRelationship(null);
+          }}
+        />
+      )}
 
       {/* Drill breadcrumb — shown while focused on one OSI band */}
       {view === "layers" && drill && (
@@ -792,7 +835,18 @@ function FlowCanvas({
               </div>
             </div>
             <section className="flex min-h-0 flex-1 flex-col gap-2 border-t border-border pt-3">
-              <h3 className="shrink-0 text-xs font-semibold">Direct connections</h3>
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold">Direct connections</h3>
+                {canWrite && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setRelationship({ source: selectedNode })}
+                  >
+                    <Plus className="size-3.5" /> Add
+                  </Button>
+                )}
+              </div>
               {neighborsLoading && <Skeleton className="h-12 w-full" />}
               {neighborsError && (
                 <p className="text-xs text-muted-foreground">Could not load connections.</p>
