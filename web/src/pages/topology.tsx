@@ -468,16 +468,20 @@ export function TopologyPage() {
             </p>
           </div>
           <div className="hidden h-6 w-px bg-border sm:block" />
-          <SearchableSelect
-            value={view}
-            onValueChange={(v) => update({ view: v as "flow" | "layers", drill: undefined })}
-            options={[
-              { value: "flow", label: "Flow" },
-              { value: "layers", label: "OSI layers" },
-            ]}
-            searchPlaceholder="View…"
-            className="w-28"
-          />
+          <div className="grid grid-cols-2 rounded-lg border border-border bg-muted/80 p-0.5 text-xs font-medium">
+            {(["flow", "layers"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => update({ view: v, drill: undefined })}
+                className={cn(
+                  "rounded-md px-2.5 py-1 whitespace-nowrap transition",
+                  view === v ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {v === "flow" ? "Flow" : "OSI layers"}
+              </button>
+            ))}
+          </div>
           <SearchableSelect
             value={root || "__all__"}
             onValueChange={(v) => update({ root: v === "__all__" ? undefined : v })}
@@ -500,14 +504,15 @@ export function TopologyPage() {
             searchPlaceholder="Search edge kinds…"
             className="w-36"
           />
-          <SearchableSelect
-            value={String(depth)}
-            onValueChange={(v) => update({ depth: Number(v) })}
-            options={[1, 2, 3, 4, 5].map((d) => ({ value: String(d), label: `depth ${d}` }))}
-            searchPlaceholder="Depth…"
-            className="w-28 font-mono"
-            disabled={!root}
-          />
+          {root && (
+            <SearchableSelect
+              value={String(depth)}
+              onValueChange={(v) => update({ depth: Number(v) })}
+              options={[1, 2, 3, 4, 5].map((d) => ({ value: String(d), label: `depth ${d}` }))}
+              searchPlaceholder="Depth…"
+              className="w-28 font-mono"
+            />
+          )}
           {view === "layers" && (
             <div className="flex items-center gap-1.5">
               {LAYER_ORDER.map((l) => (

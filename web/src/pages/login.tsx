@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { GitForkIcon, Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
+import { Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
@@ -100,13 +100,12 @@ export function CenteredShell({
   const { data: setupRequired } = useSetupRequired();
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-background p-6 text-foreground">
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[600px] -translate-x-1/2 rounded-full bg-indigo-500/15 blur-3xl" />
+      <div className="pointer-events-none absolute inset-0 [background:radial-gradient(125%_125%_at_50%_10%,#fff_40%,#a5b4fc_100%)] dark:[background:radial-gradient(125%_125%_at_50%_10%,#000_40%,#63e_100%)]" />
       <div className="relative z-10 w-full max-w-sm space-y-6">
         <div className="flex items-center justify-between">
-          <Link to="/login" className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30">
-              <HugeiconsIcon icon={GitForkIcon} strokeWidth={2} className="size-4" />
-            </span>
+          <Link to="/login" className="flex items-center gap-2">
+            <img src="/logo.png" alt="ronce" className="size-10 dark:hidden" />
+            <img src="/logo-dark.png" alt="" aria-hidden className="hidden size-10 dark:block" />
             <span className="text-lg font-semibold tracking-tight">ronce</span>
           </Link>
           <Button
