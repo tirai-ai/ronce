@@ -66,7 +66,7 @@ func do(t *testing.T, c *http.Client, method, url, body string, headers map[stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var parsed map[string]any
 	var raw [1 << 20]byte
 	n, _ := resp.Body.Read(raw[:])

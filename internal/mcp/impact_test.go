@@ -60,7 +60,7 @@ func TestMCPAvailability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	call := func(name string, args map[string]any, out any) {
 		t.Helper()

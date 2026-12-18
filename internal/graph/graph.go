@@ -150,12 +150,8 @@ func (g *Graph) Neighbors(id string, limit int) []Edge {
 		limit = 500
 	}
 	out := []Edge{}
-	for _, e := range g.forward[id] {
-		out = append(out, e)
-	}
-	for _, e := range g.reverse[id] {
-		out = append(out, e)
-	}
+	out = append(out, g.forward[id]...)
+	out = append(out, g.reverse[id]...)
 	if len(out) > limit {
 		out = out[:limit]
 	}

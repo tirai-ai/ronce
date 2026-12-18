@@ -296,8 +296,9 @@ export function GlossaryPage() {
         </Term>
         <Term name="blast radius" accent="amber">
           Simulated failure via reverse <Code>depends_on</Code>, reverse <Code>routes_to</Code> and
-          forward <Code>hosts</Code>. Reports <em className="text-foreground/80 not-italic">potential</em>{" "}
-          impact — not a predicted outage.
+          forward <Code>hosts</Code>. Reports{" "}
+          <em className="text-foreground/80 not-italic">potential</em> impact — not a predicted
+          outage.
         </Term>
         <Term
           name={
@@ -314,7 +315,7 @@ export function GlossaryPage() {
           Simulated impact levels; operational resources are omitted from results.
         </Term>
         <Term name="availability group" accent="amber">
-          Edge property <Code>{"{\"group\",\"min_available\"}"}</Code> modelling redundancy — N for
+          Edge property <Code>{'{"group","min_available"}'}</Code> modelling redundancy — N for
           quorum, or <Code>primary/standby</Code> with 1 for failover. Ungrouped dependencies are
           required.
         </Term>
@@ -325,11 +326,7 @@ export function GlossaryPage() {
           name={
             <span className="inline-flex flex-wrap items-center gap-1">
               {["read", "write", "retire", "audit"].map((s) => (
-                <Badge
-                  key={s}
-                  variant="outline"
-                  className="font-mono text-[10px] font-normal"
-                >
+                <Badge key={s} variant="outline" className="font-mono text-[10px] font-normal">
                   {s}
                 </Badge>
               ))}
@@ -340,12 +337,12 @@ export function GlossaryPage() {
           Token scopes — least privilege; default to <Code>read</Code> only.
         </Term>
         <Term name="idempotency key" accent="rose">
-          Header on creates/imports making retries safe — a replayed key returns the original
-          result instead of duplicating.
+          Header on creates/imports making retries safe — a replayed key returns the original result
+          instead of duplicating.
         </Term>
         <Term name="error envelope" accent="rose">
-          <Code>{"{code, message, details, request_id}"}</Code> — e.g. <Code>version_conflict</Code>,{" "}
-          <Code>invalid_edge</Code>, <Code>forbidden</Code>, <Code>not_found</Code>.
+          <Code>{"{code, message, details, request_id}"}</Code> — e.g. <Code>version_conflict</Code>
+          , <Code>invalid_edge</Code>, <Code>forbidden</Code>, <Code>not_found</Code>.
         </Term>
         <Term name="cursor pagination" accent="rose">
           List endpoints return <Code>next_cursor</Code> + <Code>has_more</Code>; pass the cursor

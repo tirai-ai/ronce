@@ -29,7 +29,6 @@ func newTestSvc(t *testing.T) *service.Service {
 
 var (
 	admin   = domain.Actor{Type: "user", ID: "u1", Name: "admin", Role: domain.RoleAdmin}
-	viewer  = domain.Actor{Type: "user", ID: "u2", Name: "bob", Role: domain.RoleViewer}
 	rwToken = domain.Actor{Type: "token", ID: "t1", Name: "agent",
 		Scopes: []string{domain.ScopeRead, domain.ScopeWrite}}
 	roToken = domain.Actor{Type: "token", ID: "t2", Name: "ro-agent",

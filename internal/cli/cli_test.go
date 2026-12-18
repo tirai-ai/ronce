@@ -152,7 +152,7 @@ func TestExportImportViaCLI(t *testing.T) {
 		t.Fatalf("export doc: %v resources=%d", err, len(doc.Resources))
 	}
 
-	out, err = run(t, "import", filepath.Join(dir, "doc.json"), "--dry-run")
+	_, err = run(t, "import", filepath.Join(dir, "doc.json"), "--dry-run")
 	if err == nil {
 		t.Fatalf("import should fail on missing file")
 	}

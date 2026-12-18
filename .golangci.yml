@@ -1,0 +1,17 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      # Error returns from these calls are unactionable in this codebase:
+      # printing CLI output, closing read cursors/pools, and
+      # rollback-after-commit cleanup paths.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*database/sql.Conn).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Tx).Rollback
+        - (*github.com/tirai/ronce/internal/store/sqlite.DB).Close
