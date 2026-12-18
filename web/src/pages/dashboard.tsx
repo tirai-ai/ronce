@@ -22,10 +22,13 @@ export function DashboardPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["dashboard"],
     queryFn: async () => (await api.get<{ data: Dashboard }>("/dashboard")).data,
+    refetchInterval: 30_000,
   });
   const { data: gaps } = useQuery({
-    queryKey: ["gaps"],
-    queryFn: async () => (await api.get<{ data: DocumentationGap[] }>("/gaps")).data,
+    queryKey: ["gaps", "including-ignored"],
+    queryFn: async () =>
+      (await api.get<{ data: DocumentationGap[] }>("/gaps?include_ignored=true")).data,
+    refetchInterval: 30_000,
   });
   const { data: resources } = useQuery({
     queryKey: ["resources-status"],
@@ -64,7 +67,13 @@ export function DashboardPage() {
     .map(([k, n]) => `${k} (${n})`)
     .join(" · ");
 
-  const gapList = gaps ?? [];
+  const gapList = (gaps ?? []).filter((g) => g.issues.length > 0);
+  const ignoredList = (gaps ?? [])
+    .map((g) => ({
+      resource: g.resource,
+      ignored: g.ignored?.filter((ignore) => !ignore.check_passed),
+    }))
+    .filter((g) => g.ignored?.length);
   const recent = data?.recently_changed ?? [];
 
   const stats: [string, number, string][] = [
@@ -78,7 +87,7 @@ export function DashboardPage() {
         .map(([k]) => k)
         .join(", "),
     ],
-    ["doc gaps", gapCount, `${gapList.length} flagged for review`],
+    ["doc gaps", gapCount, `${data?.gap_summary?.ignored ?? 0} ignored checks`],
   ];
 
   return (
@@ -143,6 +152,18 @@ export function DashboardPage() {
             </h2>
             <span className="font-mono text-[11px] text-amber-500">{gapList.length}</span>
           </div>
+          <div className="mb-3 flex flex-wrap gap-4 text-xs text-muted-foreground">
+            <span>
+              <strong className="text-amber-500">{data?.gap_summary?.active ?? 0}</strong> active
+            </span>
+            <span>
+              <strong className="text-foreground">{data?.gap_summary?.ignored ?? 0}</strong> ignored
+            </span>
+            <span>
+              <strong className="text-emerald-500">{data?.gap_summary?.resolved ?? 0}</strong>{" "}
+              passing checks
+            </span>
+          </div>
           <div className="flex flex-1 flex-col border-t border-border">
             {gapList.slice(0, 10).map((g) => (
               <Link
@@ -178,6 +199,31 @@ export function DashboardPage() {
               </div>
             )}
           </div>
+          {ignoredList.length > 0 && (
+            <div className="mt-6">
+              <h2 className="mb-3 font-mono text-[11px] tracking-widest text-muted-foreground uppercase">
+                Ignored gaps
+              </h2>
+              {ignoredList.map((g) => (
+                <Link
+                  key={g.resource.id}
+                  to="/resources/$id"
+                  params={{ id: g.resource.id }}
+                  className="flex items-center gap-3 border-t border-border py-2.5 text-sm hover:bg-muted/40"
+                >
+                  <span className="w-40 truncate font-medium">{g.resource.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                    {g.ignored?.map((ignore) => ignore.issue.replaceAll("_", " ")).join(" · ")}
+                  </span>
+                  <HugeiconsIcon
+                    icon={ArrowUpRight01Icon}
+                    strokeWidth={2}
+                    className="size-3.5 text-muted-foreground"
+                  />
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
 
         <div>

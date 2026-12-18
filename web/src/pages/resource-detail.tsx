@@ -9,11 +9,13 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
+import { GapIgnoreDialog } from "@/components/gap-ignore-dialog";
 import { AddRelationshipDialog } from "@/components/add-relationship-dialog";
 import { RelationshipPropertiesEditor } from "@/components/relationship-properties-editor";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { TagsEditor } from "@/components/tags-editor";
-import { PropertiesEditor, pairsToProps, propsToPairs } from "@/components/properties-editor";
+import { pairsToProps, propsToPairs } from "@/components/properties-editor";
+import { ResourcePropertiesEditor } from "@/components/resource-properties-editor";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -111,8 +113,10 @@ export function ResourceDetailPage() {
   });
 
   const { data: gaps } = useQuery({
-    queryKey: ["gaps"],
-    queryFn: async () => (await api.get<{ data: DocumentationGap[] }>("/gaps")).data,
+    queryKey: ["gaps", "including-ignored"],
+    queryFn: async () =>
+      (await api.get<{ data: DocumentationGap[] }>("/gaps?include_ignored=true")).data,
+    refetchInterval: 30_000,
   });
   const gap = (gaps ?? []).find((g) => g.resource.id === id);
   const layer = kinds?.find((k) => k.name === resource?.kind)?.osi_layer ?? "infra";
@@ -129,6 +133,19 @@ export function ResourceDetailPage() {
       for (const k of ["resources", "gaps", "dashboard"]) qc.invalidateQueries({ queryKey: [k] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "verify failed"),
+  });
+
+  const restoreGap = useMutation({
+    mutationFn: (issue: string) => api.del(`/resources/${id}/gaps/${issue}/ignore`),
+    onSuccess: async () => {
+      await Promise.all(
+        ["gaps", "dashboard", "resources", "history", "audit"].map((key) =>
+          qc.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
+      toast.success("Gap restored");
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "Could not restore gap"),
   });
 
   const names = new Map<string, Resource>();
@@ -244,7 +261,7 @@ export function ResourceDetailPage() {
       </div>
 
       {/* Documentation gaps */}
-      {gap && (
+      {Boolean(gap?.issues.length) && gap && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-5 py-4">
           <div className="flex items-center gap-2">
             <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="size-4 text-amber-500" />
@@ -264,8 +281,8 @@ export function ResourceDetailPage() {
                       }
                     : { label: "Edit resource", onClick: () => setDialog("edit") };
               return (
-                <div key={issue} className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
+                <div key={issue} className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                     <Badge
                       variant="outline"
                       className="shrink-0 rounded-md border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
@@ -277,19 +294,64 @@ export function ResourceDetailPage() {
                     </span>
                   </div>
                   {canWrite && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="shrink-0"
-                      onClick={action.onClick}
-                      disabled={verify.isPending}
-                    >
-                      {action.label}
-                    </Button>
+                    <div className="ml-auto flex shrink-0 gap-2">
+                      <GapIgnoreDialog resourceId={resource.id} issue={issue} />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={action.onClick}
+                        disabled={verify.isPending}
+                      >
+                        {action.label}
+                      </Button>
+                    </div>
                   )}
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {Boolean(gap?.ignored?.length) && (
+        <div className="rounded-xl border border-border bg-card px-5 py-4">
+          <h2 className="text-sm font-semibold">Ignored documentation gaps</h2>
+          <div className="mt-3 space-y-3">
+            {gap?.ignored?.map((ignore) => (
+              <div key={ignore.issue} className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">{ignore.issue.replaceAll("_", " ")}</Badge>
+                    {ignore.check_passed && (
+                      <Badge variant="outline" className="text-emerald-500">
+                        Check passed
+                      </Badge>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      {ignore.expires_at
+                        ? `Until ${new Date(ignore.expires_at).toLocaleString()}`
+                        : "Permanent"}
+                    </span>
+                  </div>
+                  {ignore.reason && <p className="break-words text-xs">{ignore.reason}</p>}
+                  <p className="text-xs text-muted-foreground">
+                    {ignore.actor_name || ignore.actor_id} ·{" "}
+                    {new Date(ignore.created_at).toLocaleString()}
+                  </p>
+                </div>
+                {canWrite && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    disabled={restoreGap.isPending}
+                    onClick={() => restoreGap.mutate(ignore.issue)}
+                  >
+                    Restore gap
+                  </Button>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -578,7 +640,7 @@ function EditResourceDialog({
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
-            <Label>Name</Label>
+            <Label>{resource.kind === "ip_address" ? "IP address / CIDR" : "Name"}</Label>
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </div>
           <div className="space-y-1.5">
@@ -669,13 +731,12 @@ function EditResourceDialog({
               onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
           </div>
-          <div className="col-span-2 space-y-1.5">
-            <Label>Properties</Label>
-            <PropertiesEditor
-              pairs={form.properties}
-              onChange={(properties) => setForm({ ...form, properties })}
-            />
-          </div>
+          <ResourcePropertiesEditor
+            kind={resource.kind}
+            pairs={form.properties}
+            onChange={(properties) => setForm({ ...form, properties })}
+            label="Properties"
+          />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

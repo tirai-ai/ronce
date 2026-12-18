@@ -11,7 +11,8 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { toast } from "sonner";
 import { KindBadge, KindIcon, StatusBadge } from "@/components/badges";
-import { pairsToProps, PropertiesEditor, type PropPair } from "@/components/properties-editor";
+import { pairsToProps, type PropPair } from "@/components/properties-editor";
+import { ResourcePropertiesEditor } from "@/components/resource-properties-editor";
 import { TagsEditor } from "@/components/tags-editor";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Badge } from "@/components/ui/badge";
@@ -112,6 +113,7 @@ export function InventoryPage() {
   const { data: gaps } = useQuery({
     queryKey: ["gaps"],
     queryFn: async () => (await api.get<{ data: DocumentationGap[] }>("/gaps")).data,
+    refetchInterval: 30_000,
   });
 
   const { data, isLoading, isFetching } = useQuery({
@@ -121,6 +123,7 @@ export function InventoryPage() {
         "/resources" + qs({ ...filters, cursor: cursor || undefined, limit: PAGE_SIZE }),
       ),
     placeholderData: keepPreviousData,
+    refetchInterval: filters.attention ? 30_000 : false,
   });
 
   const rows = data?.data ?? [];
@@ -434,11 +437,11 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label>Name</Label>
+            <Label>{form.kind === "ip_address" ? "IP address / CIDR" : "Name"}</Label>
             <Input
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="gitlab-01"
+              placeholder={form.kind === "ip_address" ? "203.0.113.10" : "gitlab-01"}
             />
           </div>
           <div className="space-y-1.5">
@@ -498,13 +501,12 @@ function CreateResourceDialog({ kinds }: { kinds: Kind[] }) {
               onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
           </div>
-          <div className="col-span-2 space-y-1.5">
-            <Label>Properties (no secrets)</Label>
-            <PropertiesEditor
-              pairs={form.properties}
-              onChange={(properties) => setForm({ ...form, properties })}
-            />
-          </div>
+          <ResourcePropertiesEditor
+            kind={form.kind}
+            pairs={form.properties}
+            onChange={(properties) => setForm({ ...form, properties })}
+            label="Properties (no secrets)"
+          />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>

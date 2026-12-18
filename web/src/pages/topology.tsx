@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Background,
   BackgroundVariant,
@@ -13,9 +13,10 @@ import {
   ReactFlowProvider,
   getSmoothStepPath,
   useEdgesState,
+  useInternalNode,
   useNodesInitialized,
-  useNodesState,
   useReactFlow,
+  useNodesState,
   type Connection,
   type Edge,
   type EdgeProps,
@@ -58,16 +59,31 @@ type RNode = Node<{
   status: string;
   meta: string;
   tone?: string;
+  highlighted?: boolean;
 }>;
 
 const NODE_WIDTH = 216;
 const NODE_HEIGHT = 76;
+const MIN_ZOOM = 0.025;
 
 type Point = { x: number; y: number };
-type RoutedEdge = Edge<{ points: Point[]; labelPosition: Point }>;
+type RoutedEdge = Edge<{
+  points: Point[];
+  labelPosition: Point;
+  sourceOffset: Point;
+  targetOffset: Point;
+}>;
 
 function TopologyEdge(props: EdgeProps<RoutedEdge>) {
-  const { sourceX, sourceY, targetX, targetY, data } = props;
+  const { data } = props;
+  const source = useInternalNode(props.source)?.internals.positionAbsolute;
+  const target = useInternalNode(props.target)?.internals.positionAbsolute;
+  // ELK routes begin at the card boundary. React Flow's handle coordinates
+  // include the handle's radius, which can incorrectly invalidate a valid route.
+  const sourceX = data && source ? source.x + NODE_WIDTH + data.sourceOffset.x : props.sourceX;
+  const sourceY = data && source ? source.y + NODE_HEIGHT / 2 + data.sourceOffset.y : props.sourceY;
+  const targetX = data && target ? target.x + data.targetOffset.x : props.targetX;
+  const targetY = data && target ? target.y + NODE_HEIGHT / 2 + data.targetOffset.y : props.targetY;
   const points = data?.points;
   const start = points?.[0];
   const end = points?.at(-1);
@@ -75,9 +91,15 @@ function TopologyEdge(props: EdgeProps<RoutedEdge>) {
   const routeIsCurrent =
     start &&
     end &&
-    Math.hypot(start.x - sourceX, start.y - sourceY) < 6 &&
-    Math.hypot(end.x - targetX, end.y - targetY) < 6;
-  const [fallbackPath, fallbackX, fallbackY] = getSmoothStepPath(props);
+    Math.hypot(start.x - sourceX, start.y - sourceY) < 1 &&
+    Math.hypot(end.x - targetX, end.y - targetY) < 1;
+  const [fallbackPath, fallbackX, fallbackY] = getSmoothStepPath({
+    ...props,
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
+  });
   const path =
     routeIsCurrent && points
       ? points.map((point, i) => `${i === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ")
@@ -111,7 +133,9 @@ function ResourceNode({ data, selected, isConnectable }: NodeProps<RNode>) {
         data.tone && cn("border-l-4", data.tone),
         selected
           ? "border-indigo-500 shadow-lg ring-4 ring-indigo-500/15"
-          : "border-border hover:border-indigo-500/60",
+          : data.highlighted
+            ? "border-indigo-500/80"
+            : "border-border hover:border-indigo-500/60",
       )}
       style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
     >
@@ -189,17 +213,43 @@ async function layout(
     byLayer.set(l, list);
   }
 
-  const PAD = "[top=52,left=28,bottom=28,right=28]";
+  // Separate attachment points allow ELK to route parallel edges independently.
+  const ports = new Map<string, NonNullable<ElkNode["ports"]>>();
+  for (const edge of edges) {
+    const outgoing = ports.get(edge.source) ?? [];
+    outgoing.push({
+      id: `${edge.id}:out`,
+      width: 0,
+      height: 0,
+      layoutOptions: { "elk.port.side": "EAST" },
+    });
+    ports.set(edge.source, outgoing);
+    const incoming = ports.get(edge.target) ?? [];
+    incoming.push({
+      id: `${edge.id}:in`,
+      width: 0,
+      height: 0,
+      layoutOptions: { "elk.port.side": "WEST" },
+    });
+    ports.set(edge.target, incoming);
+  }
+
+  const PAD = "[top=60,left=36,bottom=36,right=36]";
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.edgeRouting": "ORTHOGONAL",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "100",
-      "elk.spacing.nodeNode": "36",
-      "elk.spacing.edgeNode": "20",
-      "elk.spacing.edgeEdge": "14",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "150",
+      "elk.spacing.nodeNode": "52",
+      "elk.spacing.edgeNode": "28",
+      "elk.spacing.edgeEdge": "22",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "28",
+      "elk.layered.spacing.edgeEdgeBetweenLayers": "22",
+      "elk.layered.mergeEdges": "false",
+      "elk.layered.mergeHierarchyEdges": "false",
+      "elk.json.edgeCoords": "ROOT",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
     },
     children: LAYER_ORDER.filter((l) => byLayer.has(l)).map((l) => ({
@@ -209,31 +259,14 @@ async function layout(
         id: n.id,
         width: NODE_WIDTH,
         height: NODE_HEIGHT,
-        layoutOptions: { "elk.portConstraints": "FIXED_POS" },
-        ports: [
-          {
-            id: `${n.id}:in`,
-            x: 0,
-            y: NODE_HEIGHT / 2,
-            width: 0,
-            height: 0,
-            layoutOptions: { "elk.port.side": "WEST" },
-          },
-          {
-            id: `${n.id}:out`,
-            x: NODE_WIDTH,
-            y: NODE_HEIGHT / 2,
-            width: 0,
-            height: 0,
-            layoutOptions: { "elk.port.side": "EAST" },
-          },
-        ],
+        layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
+        ports: ports.get(n.id) ?? [],
       })),
     })),
     edges: edges.map((e) => ({
       id: e.id,
-      sources: [`${e.source}:out`],
-      targets: [`${e.target}:in`],
+      sources: [`${e.id}:out`],
+      targets: [`${e.id}:in`],
       labels: [{ text: String(e.label), width: String(e.label).length * 7 + 12, height: 20 }],
     })),
   };
@@ -241,6 +274,7 @@ async function layout(
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const out: Node[] = [];
+  const absolutePositions = new Map<string, Point>();
   for (const g of result.children ?? []) {
     const layer = g.id.replace("band-", "") as OSILayer;
     const items = g.children ?? [];
@@ -260,6 +294,7 @@ async function layout(
       n.extent = "parent";
       n.data.tone = layerTone[layer].stripe;
       n.position = { x: c.x ?? 0, y: c.y ?? 0 };
+      absolutePositions.set(n.id, { x: (g.x ?? 0) + n.position.x, y: (g.y ?? 0) + n.position.y });
       out.push(n);
     }
   }
@@ -269,20 +304,25 @@ async function layout(
     const section = route?.sections?.[0];
     const label = route?.labels?.[0];
     if (!section || !label) return edge;
-    // ELK coordinates are relative to the edge's common ancestor.
-    const container = result.children?.find((group) => group.id === route.container);
-    const absolute = (point: Point) => ({
-      x: point.x + (container?.x ?? 0),
-      y: point.y + (container?.y ?? 0),
-    });
+    const source = absolutePositions.get(edge.source);
+    const target = absolutePositions.get(edge.target);
+    if (!source || !target) return edge;
     return {
       ...edge,
       data: {
-        points: [section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map(absolute),
-        labelPosition: absolute({
+        points: [section.startPoint, ...(section.bendPoints ?? []), section.endPoint],
+        labelPosition: {
           x: (label.x ?? 0) + (label.width ?? 0) / 2,
           y: (label.y ?? 0) + (label.height ?? 0) / 2,
-        }),
+        },
+        sourceOffset: {
+          x: section.startPoint.x - source.x - NODE_WIDTH,
+          y: section.startPoint.y - source.y - NODE_HEIGHT / 2,
+        },
+        targetOffset: {
+          x: section.endPoint.x - target.x,
+          y: section.endPoint.y - target.y - NODE_HEIGHT / 2,
+        },
       },
     };
   });
@@ -310,7 +350,7 @@ function layerLayout(
 ): { nodes: Node[]; edges: Edge[] } {
   const bandOf = (n: RNode) => kindLayer.get(n.data.kind) ?? "infra";
   const kept = nodes.filter((n) => visible.has(bandOf(n)));
-  const keptIds = new Set(kept.map((n) => n.id));
+  const keptIds = new Set(kept.filter((n) => !drill || bandOf(n) === drill).map((n) => n.id));
 
   const W = NODE_WIDTH,
     H = NODE_HEIGHT,
@@ -370,6 +410,43 @@ function layerLayout(
     nodes: out,
     edges: edges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target)),
   };
+}
+
+// Follow both directions independently so unrelated sibling branches stay dimmed.
+function connectedPath(selected: string | null, nodes: Node[], edges: Edge[]) {
+  const visibleIds = new Set(
+    nodes.filter((node) => node.type === "resource").map((node) => node.id),
+  );
+  const nodeIds = new Set<string>();
+  const edgeIds = new Set<string>();
+  if (!selected || !visibleIds.has(selected)) return { nodeIds, edgeIds };
+
+  for (const direction of ["incoming", "outgoing"] as const) {
+    const linksByNode = new Map<string, Edge[]>();
+    for (const edge of edges) {
+      if (!visibleIds.has(edge.source) || !visibleIds.has(edge.target)) continue;
+      const id = direction === "incoming" ? edge.target : edge.source;
+      const links = linksByNode.get(id) ?? [];
+      links.push(edge);
+      linksByNode.set(id, links);
+    }
+
+    const pending = [selected];
+    const visited = new Set([selected]);
+    nodeIds.add(selected);
+    while (pending.length) {
+      const id = pending.pop()!;
+      for (const edge of linksByNode.get(id) ?? []) {
+        edgeIds.add(edge.id);
+        const other = direction === "incoming" ? edge.source : edge.target;
+        nodeIds.add(other);
+        if (visited.has(other)) continue;
+        visited.add(other);
+        pending.push(other);
+      }
+    }
+  }
+  return { nodeIds, edgeIds };
 }
 
 const edgeSwatch: Record<string, string> = {
@@ -444,7 +521,7 @@ export function TopologyPage() {
       {isLoading ? (
         <Skeleton className="absolute inset-4" />
       ) : (
-        <ReactFlowProvider>
+        <ReactFlowProvider initialMinZoom={MIN_ZOOM}>
           <FlowCanvas
             topology={data ?? { nodes: [], edges: [], truncated: false, depth }}
             view={view}
@@ -603,7 +680,19 @@ function FlowCanvas({
   // Selection is URL-driven (?sel=): node clicks write the param.
   const selParam = useSearch({ from: "/app/topology", select: (s) => s.sel });
   const selected = selParam ?? null;
+  const initialFitView = useRef(!selParam).current;
   const rf = useReactFlow();
+  const focusNode = useCallback(
+    (id: string) => {
+      return rf.fitView({
+        nodes: [{ id }],
+        padding: { top: "15%", bottom: "10%", left: "8%", right: "35%" },
+        duration: 400,
+        maxZoom: 1.5,
+      });
+    },
+    [rf],
+  );
 
   // Reflect ?sel= onto node.selected without touching layout.
   useEffect(() => {
@@ -614,41 +703,87 @@ function FlowCanvas({
     );
   }, [nodes, selParam, setNodes]);
 
+  // Wait for the requested graph layout and actual node measurements before
+  // moving the camera. A palette navigation can also request the same node again.
   const nodesInitialized = useNodesInitialized();
-  const focusedNode = useRef<string | null>(null);
-  const focusNode = useCallback(
-    (id: string) => {
-      focusedNode.current = id;
-      void rf.fitView({
-        nodes: [{ id }],
-        padding: { top: "15%", bottom: "10%", left: "8%", right: "35%" },
-        duration: 400,
-        maxZoom: 1.5,
-      });
-    },
-    [rf],
-  );
-
-  // Also focus URL-driven selections once their nodes have been measured.
+  const focusRequest = useLocation({ select: (location) => location.state.topologyFocus });
+  const appliedTopology = useRef<TopologyResult | null>(null);
+  const focusedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!selParam) {
-      focusedNode.current = null;
+      focusedFor.current = null;
       return;
     }
+    const key = `${selParam}:${focusRequest ?? ""}`;
     if (
-      nodesInitialized &&
-      focusedNode.current !== selParam &&
-      nodes.some((n) => n.id === selParam)
-    ) {
-      focusNode(selParam);
-    }
-  }, [selParam, nodesInitialized, nodes, focusNode]);
+      focusedFor.current === key ||
+      appliedTopology.current !== topology ||
+      !nodesInitialized ||
+      !rf.viewportInitialized ||
+      !nodes.some((n) => n.id === selParam)
+    )
+      return;
+
+    focusedFor.current = key;
+    void focusNode(selParam).then((fitted) => {
+      if (!fitted && focusedFor.current === key) focusedFor.current = null;
+    });
+  }, [
+    selParam,
+    focusRequest,
+    topology,
+    nodesInitialized,
+    rf.viewportInitialized,
+    nodes,
+    focusNode,
+  ]);
+
+  const path = useMemo(() => connectedPath(selected, nodes, edges), [selected, nodes, edges]);
+  const displayNodes = useMemo(() => {
+    if (!path.nodeIds.size) return nodes;
+    const activeGroups = new Set(
+      nodes.filter((node) => path.nodeIds.has(node.id)).map((node) => node.parentId),
+    );
+    return nodes.map((node) => {
+      const highlighted = path.nodeIds.has(node.id);
+      const active = highlighted || activeGroups.has(node.id);
+      return {
+        ...node,
+        data: { ...node.data, highlighted },
+        style: {
+          ...node.style,
+          opacity: active ? 1 : 0.18,
+          transition: "opacity 180ms ease",
+        },
+      };
+    });
+  }, [nodes, path]);
+  const displayEdges = useMemo(() => {
+    if (!path.nodeIds.size) return edges;
+    return edges.map((edge) => {
+      const highlighted = path.edgeIds.has(edge.id);
+      const opacity = highlighted ? 1 : 0.12;
+      return {
+        ...edge,
+        animated: false,
+        zIndex: highlighted ? 2 : edge.zIndex,
+        style: {
+          ...edge.style,
+          opacity,
+          ...(highlighted && { stroke: "#818cf8", strokeWidth: 2.5 }),
+        },
+        labelStyle: { ...edge.labelStyle, opacity },
+        labelBgStyle: { ...edge.labelBgStyle, opacity },
+      };
+    });
+  }, [edges, path]);
 
   useEffect(() => {
     let alive = true;
     const ns: RNode[] = (topology.nodes ?? []).map((n) => ({
       id: n.id,
       type: "resource",
+      zIndex: 3,
       position: { x: 0, y: 0 },
       data: { label: n.name, kind: n.kind, status: n.status, meta: n.environment },
     }));
@@ -660,6 +795,7 @@ function FlowCanvas({
         source: e.source_id,
         target: e.target_id,
         type: "topology",
+        zIndex: 1,
         label: e.kind,
         labelStyle: {
           fontSize: 10,
@@ -679,6 +815,7 @@ function FlowCanvas({
       }));
     const apply = (g: { nodes: Node[]; edges: Edge[] }) => {
       if (!alive) return;
+      appliedTopology.current = topology;
       setNodes(g.nodes);
       setEdges(g.edges);
     };
@@ -695,7 +832,7 @@ function FlowCanvas({
   const onNodeClick = useCallback(
     (_: unknown, node: Node) => {
       if (node.type === "resource") {
-        focusNode(node.id);
+        if (node.id === selected) void focusNode(node.id);
         onSelectNode(node.id);
       } else if (
         view === "layers" &&
@@ -706,7 +843,7 @@ function FlowCanvas({
         onDrill(node.data.layer as OSILayer);
       }
     },
-    [focusNode, onDrill, onSelectNode, view],
+    [focusNode, onDrill, onSelectNode, selected, view],
   );
 
   // Populated bands drive the drill breadcrumb's prev/next targets.
@@ -746,8 +883,8 @@ function FlowCanvas({
   return (
     <div className="relative h-full w-full">
       <ReactFlow
-        nodes={nodes}
-        edges={edges}
+        nodes={displayNodes}
+        edges={displayEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
@@ -758,11 +895,15 @@ function FlowCanvas({
         onConnectEnd={onConnectEnd}
         onNodeClick={onNodeClick}
         onPaneClick={() => onSelectNode(null)}
-        fitView
+        minZoom={MIN_ZOOM}
+        fitView={initialFitView}
+        fitViewOptions={{ minZoom: MIN_ZOOM }}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={24} />
-        <MiniMap pannable zoomable position="bottom-right" className="!bg-card" />
+        {!selectedNode && (
+          <MiniMap pannable zoomable position="bottom-right" className="!rounded-xl !bg-card" />
+        )}
         <Controls position="bottom-left" />
       </ReactFlow>
 
@@ -822,7 +963,7 @@ function FlowCanvas({
 
       {/* Floating inspector */}
       {selectedNode && (
-        <div className="absolute top-24 right-4 bottom-4 z-10 flex w-72 flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-5 shadow-2xl backdrop-blur-md">
+        <div className="absolute top-24 right-4 bottom-4 z-10 flex w-72 flex-col overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-2xl backdrop-blur-md">
           <div className="flex min-h-0 flex-1 flex-col gap-4">
             <div className="flex shrink-0 items-start justify-between gap-2">
               <div className="min-w-0">
@@ -927,7 +1068,7 @@ function FlowCanvas({
                           className={cardClass}
                           title={name}
                           onClick={() => {
-                            focusNode(otherId);
+                            if (otherId === selected) void focusNode(otherId);
                             onSelectNode(otherId);
                           }}
                         >

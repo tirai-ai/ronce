@@ -192,3 +192,38 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("version = %q err %v", v, err)
 	}
 }
+
+func TestGapIgnoreRoundTrip(t *testing.T) {
+	c, _ := newTestClient(t)
+	ctx := context.Background()
+	actor := domain.Actor{}
+	_, body, err := c.CreateResource(ctx, actor, "", service.ResourceInput{
+		Kind: strp("server"), Name: strp("stateless"), Status: strp("active"),
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env struct {
+		Data domain.Resource `json:"data"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		t.Fatal(err)
+	}
+	id := env.Data.ID
+	const issue = "missing_backup_documentation"
+	ignore, err := c.IgnoreGap(ctx, actor, "", id, issue, service.GapIgnoreInput{})
+	if err != nil || ignore.ResourceID != id || ignore.ActorName != "cli" {
+		t.Fatalf("ignore via REST client: %+v %v", ignore, err)
+	}
+	gaps, err := c.ListDocumentationGaps(ctx, actor, 90, 5000, true)
+	if err != nil || len(gaps) != 1 || len(gaps[0].Ignored) != 1 || gaps[0].Ignored[0].Issue != issue {
+		t.Fatalf("read ignored gap via REST client: %+v %v", gaps, err)
+	}
+	if err := c.RestoreGap(ctx, actor, "", id, issue); err != nil {
+		t.Fatal(err)
+	}
+	gaps, err = c.ListDocumentationGaps(ctx, actor, 90, 5000, true)
+	if err != nil || len(gaps) != 1 || len(gaps[0].Ignored) != 0 {
+		t.Fatalf("restore via REST client: %+v %v", gaps, err)
+	}
+}

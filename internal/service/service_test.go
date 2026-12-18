@@ -837,3 +837,60 @@ func TestLayerFilter(t *testing.T) {
 		t.Fatalf("L3 filter got %v", page.Data)
 	}
 }
+
+func TestDocumentationGapIgnoreLifecycle(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	r := mustCreate(t, svc, admin, service.ResourceInput{
+		Kind: strp("server"), Name: strp("stateless"), Owner: strp("platform"),
+		Status: strp("active"), VerifiedAt: &now,
+	})
+	const issue = "missing_backup_documentation"
+	if _, err := svc.IgnoreGap(ctx, roToken, "req", r.ID, issue, service.GapIgnoreInput{}); err == nil {
+		t.Fatal("read-only token could ignore a gap")
+	}
+	ignore, err := svc.IgnoreGap(ctx, rwToken, "req", r.ID, issue, service.GapIgnoreInput{})
+	if err != nil || ignore.Reason != "" || ignore.ExpiresAt != nil || ignore.ActorID != rwToken.ID {
+		t.Fatalf("permanent ignore: %+v %v", ignore, err)
+	}
+	active, err := svc.DocumentationGaps(ctx, admin, 90, 5000)
+	if err != nil || len(active) != 0 {
+		t.Fatalf("ignored resource still needs attention: %+v %v", active, err)
+	}
+	all, err := svc.ListDocumentationGaps(ctx, admin, 90, 5000, true)
+	if err != nil || len(all) != 1 || len(all[0].Ignored) != 1 || len(all[0].Issues) != 0 {
+		t.Fatalf("ignored gap missing: %+v %v", all, err)
+	}
+	dashboard, err := svc.Dashboard(ctx, admin)
+	if err != nil || dashboard.DocumentationGaps != 0 || dashboard.GapSummary.Ignored != 1 || dashboard.GapSummary.Resolved != 3 {
+		t.Fatalf("dashboard: %+v %v", dashboard, err)
+	}
+	if err := svc.RestoreGap(ctx, rwToken, "req", r.ID, issue); err != nil {
+		t.Fatal(err)
+	}
+	active, err = svc.DocumentationGaps(ctx, admin, 90, 5000)
+	if err != nil || len(active) != 1 || len(active[0].Issues) != 1 || active[0].Issues[0] != issue {
+		t.Fatalf("restored gap missing: %+v %v", active, err)
+	}
+	expires := now.Add(time.Hour)
+	if _, err := svc.IgnoreGap(ctx, admin, "req", r.ID, issue, service.GapIgnoreInput{Reason: "Temporary", ExpiresAt: &expires}); err != nil {
+		t.Fatal(err)
+	}
+	// Move expiry into the past without sleeping or changing the machine clock.
+	if _, err := svc.DB().Write.ExecContext(ctx, "UPDATE gap_ignores SET expires_at = ? WHERE resource_id = ?", "2000-01-01T00:00:00.000Z", r.ID); err != nil {
+		t.Fatal(err)
+	}
+	active, err = svc.DocumentationGaps(ctx, admin, 90, 5000)
+	if err != nil || len(active) != 1 || len(active[0].Issues) != 1 || active[0].Issues[0] != issue {
+		t.Fatalf("expired gap missing: %+v %v", active, err)
+	}
+	events, err := svc.ListAuditEvents(ctx, admin, sqlite.AuditFilter{EntityType: "resource", EntityID: r.ID, Action: "ignore_gap"})
+	if err != nil || len(events.Data) != 2 {
+		t.Fatalf("ignore audit events: %+v %v", events, err)
+	}
+	events, err = svc.ListAuditEvents(ctx, admin, sqlite.AuditFilter{EntityType: "resource", EntityID: r.ID, Action: "restore_gap"})
+	if err != nil || len(events.Data) != 1 {
+		t.Fatalf("restore audit events: %+v %v", events, err)
+	}
+}

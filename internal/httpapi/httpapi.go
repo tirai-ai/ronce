@@ -82,6 +82,8 @@ func (s *Server) routes() {
 	authed("GET /api/v1/topology", s.topology)
 	authed("GET /api/v1/dashboard", s.dashboard)
 	authed("GET /api/v1/gaps", s.gaps)
+	authed("POST /api/v1/resources/{id}/gaps/{issue}/ignore", s.ignoreGap)
+	authed("DELETE /api/v1/resources/{id}/gaps/{issue}/ignore", s.restoreGap)
 
 	// Audit.
 	authed("GET /api/v1/audit-events", s.auditEvents)

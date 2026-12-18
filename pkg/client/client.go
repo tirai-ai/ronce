@@ -257,6 +257,19 @@ func (c *Client) traverse(ctx context.Context, which, id string, kinds []string,
 	return &res, json.Unmarshal(dataOf(body), &res)
 }
 
+func (c *Client) Neighbors(ctx context.Context, _ domain.Actor, id string, limit int) (*service.NeighborResult, error) {
+	q := url.Values{}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	body, _, err := c.do(ctx, "GET", "/resources/"+id+"/neighbors", q, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var res service.NeighborResult
+	return &res, json.Unmarshal(dataOf(body), &res)
+}
+
 func (c *Client) BlastRadius(ctx context.Context, _ domain.Actor, id string, includeContains bool, depth, limit int) (*service.AnalysisResult, error) {
 	q := url.Values{}
 	if includeContains {
@@ -344,9 +357,79 @@ func (c *Client) ListAuditEvents(ctx context.Context, _ domain.Actor, f sqlite.A
 	return dataPage[domain.AuditEvent](body)
 }
 
-// ---- CLI-only helpers ----
+func (c *Client) DocumentationGaps(ctx context.Context, actor domain.Actor, staleDays, limit int) ([]service.DocumentationGap, error) {
+	return c.ListDocumentationGaps(ctx, actor, staleDays, limit, false)
+}
 
-func (c *Client) Export(ctx context.Context) (*service.GraphDocument, error) {
+func (c *Client) ListDocumentationGaps(ctx context.Context, _ domain.Actor, staleDays, limit int, includeIgnored bool) ([]service.DocumentationGap, error) {
+	q := url.Values{}
+	if includeIgnored {
+		q.Set("include_ignored", "true")
+	}
+	if staleDays > 0 {
+		q.Set("stale_days", strconv.Itoa(staleDays))
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	body, _, err := c.do(ctx, "GET", "/gaps", q, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var gaps []service.DocumentationGap
+	return gaps, json.Unmarshal(dataOf(body), &gaps)
+}
+
+func (c *Client) IgnoreGap(ctx context.Context, _ domain.Actor, _, id, issue string, in service.GapIgnoreInput) (*sqlite.GapIgnore, error) {
+	body, _, err := c.do(ctx, "POST", "/resources/"+url.PathEscape(id)+"/gaps/"+url.PathEscape(issue)+"/ignore", nil, in, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result sqlite.GapIgnore
+	return &result, json.Unmarshal(dataOf(body), &result)
+}
+
+func (c *Client) RestoreGap(ctx context.Context, _ domain.Actor, _, id, issue string) error {
+	_, _, err := c.do(ctx, "DELETE", "/resources/"+url.PathEscape(id)+"/gaps/"+url.PathEscape(issue)+"/ignore", nil, nil, nil)
+	return err
+}
+
+func (c *Client) Dashboard(ctx context.Context, _ domain.Actor) (*service.Dashboard, error) {
+	body, _, err := c.do(ctx, "GET", "/dashboard", nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var d service.Dashboard
+	return &d, json.Unmarshal(dataOf(body), &d)
+}
+
+func (c *Client) ListResourceKinds(ctx context.Context, _ domain.Actor) ([]domain.Kind, error) {
+	return c.listKinds(ctx, "/resource-kinds")
+}
+
+func (c *Client) ListRelationshipKinds(ctx context.Context, _ domain.Actor) ([]domain.Kind, error) {
+	return c.listKinds(ctx, "/relationship-kinds")
+}
+
+func (c *Client) listKinds(ctx context.Context, path string) ([]domain.Kind, error) {
+	body, _, err := c.do(ctx, "GET", path, nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var kinds []domain.Kind
+	return kinds, json.Unmarshal(dataOf(body), &kinds)
+}
+
+func (c *Client) EdgeRules(ctx context.Context, _ domain.Actor) (map[string]map[string][]string, error) {
+	body, _, err := c.do(ctx, "GET", "/edge-rules", nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var rules map[string]map[string][]string
+	return rules, json.Unmarshal(dataOf(body), &rules)
+}
+
+func (c *Client) ExportGraph(ctx context.Context, _ domain.Actor) (*service.GraphDocument, error) {
 	body, _, err := c.do(ctx, "GET", "/export", nil, nil, nil)
 	if err != nil {
 		return nil, err
@@ -355,7 +438,7 @@ func (c *Client) Export(ctx context.Context) (*service.GraphDocument, error) {
 	return &doc, json.Unmarshal(body, &doc)
 }
 
-func (c *Client) ImportValidate(ctx context.Context, doc *service.GraphDocument) (*service.ImportReport, error) {
+func (c *Client) ValidateImport(ctx context.Context, _ domain.Actor, doc *service.GraphDocument) (*service.ImportReport, error) {
 	body, _, err := c.do(ctx, "POST", "/import/validate", nil, doc, nil)
 	if err != nil {
 		return nil, err
@@ -364,7 +447,7 @@ func (c *Client) ImportValidate(ctx context.Context, doc *service.GraphDocument)
 	return &rep, json.Unmarshal(dataOf(body), &rep)
 }
 
-func (c *Client) Import(ctx context.Context, doc *service.GraphDocument, skipConflicts bool, idemKey string) (*service.ImportReport, error) {
+func (c *Client) ImportGraph(ctx context.Context, _ domain.Actor, _ string, doc *service.GraphDocument, skipConflicts bool, idemKey string) (*service.ImportReport, error) {
 	q := url.Values{}
 	if skipConflicts {
 		q.Set("conflict", "skip")

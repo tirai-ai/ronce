@@ -110,11 +110,18 @@ unconstrained; `contains` is additionally acyclic.
 
 `search_resources`, `get_resource`, `list_relationships`,
 `get_topology`, `get_dependencies`, `get_dependents`,
-`get_blast_radius`, `create_resource`, `update_resource`,
+`get_blast_radius`, `get_documentation_gaps`, `ignore_documentation_gap`,
+`restore_documentation_gap`, `create_resource`, `update_resource`,
 `link_resources`, `update_relationship`, `unlink_resources`,
 `retire_resource`, `get_audit_log`.
 
 Conventions agents should follow:
+
+- Documentation exceptions use `ignore_documentation_gap` with resource
+  `id`, `issue`, optional `reason`, and optional future RFC3339
+  `expires_at` (omitted for permanent). Read exceptions with
+  `get_documentation_gaps` and `include_ignored: true`. Restore with
+  `restore_documentation_gap`; both mutations require write permission.
 
 - `search_resources` before `create_resource` — avoid duplicates.
 - `create_resource` tags the graph `source: "agent"`; human edits show

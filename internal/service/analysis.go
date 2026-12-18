@@ -299,58 +299,115 @@ func (s *Service) Topology(ctx context.Context, actor domain.Actor, root string,
 	return res, nil
 }
 
-// DocumentationGap flags a resource with incomplete documentation.
+// DocumentationGap contains active and ignored checks for a resource.
 type DocumentationGap struct {
-	Resource *domain.Resource `json:"resource"`
-	Issues   []string         `json:"issues"`
+	Resource *domain.Resource   `json:"resource"`
+	Issues   []string           `json:"issues"`
+	Ignored  []sqlite.GapIgnore `json:"ignored,omitempty"`
 }
 
-// Gaps reports missing owner, missing backup documentation, unknown
-// status, and stale verification. Missing documentation is not proof of
-// missing operational backup.
+type GapSummary struct {
+	Active   int `json:"active"`
+	Ignored  int `json:"ignored"`
+	Resolved int `json:"resolved"`
+}
+
 func (s *Service) DocumentationGaps(ctx context.Context, actor domain.Actor, staleDays int, limit int) ([]DocumentationGap, error) {
-	if err := s.requireRead(actor); err != nil {
+	return s.ListDocumentationGaps(ctx, actor, staleDays, limit, false)
+}
+
+func (s *Service) ListDocumentationGaps(ctx context.Context, actor domain.Actor, staleDays, limit int, includeIgnored bool) ([]DocumentationGap, error) {
+	gaps, _, err := s.documentationGapReport(ctx, actor, staleDays, limit)
+	if err != nil {
 		return nil, err
+	}
+	out := make([]DocumentationGap, 0, len(gaps))
+	for _, g := range gaps {
+		if len(g.Issues) > 0 || (includeIgnored && len(g.Ignored) > 0) {
+			if !includeIgnored {
+				g.Ignored = nil
+			}
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) documentationGapReport(ctx context.Context, actor domain.Actor, staleDays, limit int) ([]DocumentationGap, GapSummary, error) {
+	var summary GapSummary
+	if err := s.requireRead(actor); err != nil {
+		return nil, summary, err
 	}
 	if staleDays <= 0 {
 		staleDays = 90
 	}
 	limit = clampLimit(limit)
-	page, err := s.db.ListResources(ctx, sqlite.ResourceFilter{Limit: limit})
-	if err != nil {
-		return nil, err
-	}
-	// Which resources have any backup edge?
 	edges, err := s.db.LoadEdges(ctx, domain.RelBacksUpTo)
 	if err != nil {
-		return nil, err
+		return nil, summary, err
 	}
 	hasBackup := map[string]bool{}
 	for _, e := range edges {
 		hasBackup[e.SourceID] = true
 	}
-	staleBefore := nowMinusDays(staleDays)
-	var gaps []DocumentationGap
-	for i := range page.Data {
-		r := &page.Data[i]
-		var issues []string
-		if r.Owner == "" {
-			issues = append(issues, "missing_owner")
-		}
-		if r.Status == domain.StatusUnknown {
-			issues = append(issues, "unknown_status")
-		}
-		if !hasBackup[r.ID] && (r.Kind == "server" || r.Kind == "vm" || r.Kind == "database" || r.Kind == "service") {
-			issues = append(issues, "missing_backup_documentation")
-		}
-		if r.VerifiedAt == nil || r.VerifiedAt.Format("2006-01-02T15:04:05.000Z") < staleBefore {
-			issues = append(issues, "stale_verification")
-		}
-		if len(issues) > 0 {
-			gaps = append(gaps, DocumentationGap{Resource: r, Issues: issues})
-		}
+	now := time.Now().UTC()
+	ignores, err := s.db.ActiveGapIgnores(ctx, now)
+	if err != nil {
+		return nil, summary, err
 	}
-	return gaps, nil
+	ignored := map[string]map[string]sqlite.GapIgnore{}
+	for _, g := range ignores {
+		if ignored[g.ResourceID] == nil {
+			ignored[g.ResourceID] = map[string]sqlite.GapIgnore{}
+		}
+		ignored[g.ResourceID][g.Issue] = g
+	}
+	staleBefore := now.AddDate(0, 0, -staleDays)
+	gaps := []DocumentationGap{}
+	cursor := ""
+	for limit > 0 {
+		page, err := s.db.ListResources(ctx, sqlite.ResourceFilter{Limit: min(limit, 500), Cursor: cursor})
+		if err != nil {
+			return nil, summary, err
+		}
+		for i := range page.Data {
+			r := &page.Data[i]
+			g := DocumentationGap{Resource: r, Issues: []string{}}
+			check := func(issue string, missing bool) {
+				ignore, isIgnored := ignored[r.ID][issue]
+				if isIgnored {
+					ignore.CheckPassed = !missing
+					g.Ignored = append(g.Ignored, ignore)
+				}
+				if !missing {
+					summary.Resolved++
+				} else if isIgnored {
+					summary.Ignored++
+				} else {
+					g.Issues = append(g.Issues, issue)
+					summary.Active++
+				}
+			}
+			check("missing_owner", r.Owner == "")
+			check("unknown_status", r.Status == domain.StatusUnknown)
+			if backupCheckApplies(r.Kind) {
+				check("missing_backup_documentation", !hasBackup[r.ID])
+			} else if ignore, ok := ignored[r.ID]["missing_backup_documentation"]; ok {
+				ignore.CheckPassed = true
+				g.Ignored = append(g.Ignored, ignore)
+			}
+			check("stale_verification", r.VerifiedAt == nil || r.VerifiedAt.Before(staleBefore))
+			if len(g.Issues) > 0 || len(g.Ignored) > 0 {
+				gaps = append(gaps, g)
+			}
+		}
+		limit -= len(page.Data)
+		if !page.HasMore || len(page.Data) == 0 {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	return gaps, summary, nil
 }
 
 // Dashboard aggregates counts and gaps for the landing page.
@@ -360,6 +417,7 @@ type Dashboard struct {
 	Edges             int                `json:"edges"`
 	RecentlyChanged   []*domain.Resource `json:"recently_changed"`
 	DocumentationGaps int                `json:"documentation_gaps"`
+	GapSummary        GapSummary         `json:"gap_summary"`
 }
 
 func (s *Service) Dashboard(ctx context.Context, actor domain.Actor) (*Dashboard, error) {
@@ -382,18 +440,20 @@ func (s *Service) Dashboard(ctx context.Context, actor domain.Actor) (*Dashboard
 	if err != nil {
 		return nil, err
 	}
-	gaps, err := s.DocumentationGaps(ctx, actor, 90, 5000)
+	gaps, summary, err := s.documentationGapReport(ctx, actor, 90, 5000)
 	if err != nil {
 		return nil, err
 	}
+	activeResources := 0
+	for _, gap := range gaps {
+		if len(gap.Issues) > 0 {
+			activeResources++
+		}
+	}
 	return &Dashboard{
 		Counts: counts, Total: total, Edges: len(edges),
-		RecentlyChanged: recent, DocumentationGaps: len(gaps),
+		RecentlyChanged: recent, DocumentationGaps: activeResources, GapSummary: summary,
 	}, nil
-}
-
-func nowMinusDays(d int) string {
-	return time.Now().AddDate(0, 0, -d).UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
 func join(ss []string) string {

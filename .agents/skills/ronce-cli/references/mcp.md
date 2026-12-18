@@ -46,10 +46,14 @@ discovery is supported — bearer tokens only.
 ## Tools
 
 `search_resources`, `get_resource`, `list_relationships`,
-`get_topology`, `get_dependencies`, `get_dependents`,
-`get_blast_radius`, `create_resource`, `update_resource`,
+`get_relationship`, `get_topology`, `get_neighbors`,
+`get_dependencies`, `get_dependents`, `get_blast_radius`,
+`get_documentation_gaps`, `ignore_documentation_gap`, `restore_documentation_gap`, `get_dashboard`,
+`list_resource_kinds`, `list_relationship_kinds`, `list_edge_rules`,
+`create_resource`, `update_resource`, `verify_resource`,
 `link_resources`, `update_relationship`, `unlink_resources`,
-`retire_resource`, `get_audit_log`.
+`retire_resource`, `export_graph`, `validate_import`, `import_graph`,
+`get_audit_log`.
 
 Conventions mirror the CLI:
 
@@ -57,6 +61,20 @@ Conventions mirror the CLI:
 - `update_*` requires `expected_version` (same If-Match semantics); on
   `version_conflict` re-read and retry.
 - `create_resource` tags `source: "agent"`; human edits are `"manual"`.
+- `create_resource`/`update_resource` take every resource field —
+  `kind` (re-type checks incident edges), `name`, `description`,
+  `environment`, `status`, `owner`, `criticality`, `tags`,
+  `properties`, `verified_at` (RFC3339 or `"now"`). Relationship
+  endpoints and kind are immutable: unlink + link to change them.
+- `verify_resource` is the one-call "mark verified" (sets
+  `verified_at` to now); pair it with `get_documentation_gaps` to find
+  stale resources.
+- `ignore_documentation_gap` takes `id` and `issue`, with optional
+  `reason` and `expires_at` (future RFC3339 timestamp; omit for permanent).
+  Use `get_documentation_gaps` with `include_ignored: true` to inspect
+  exceptions. `restore_documentation_gap` takes `id` and `issue` and
+  re-enables the check. Both mutations require the write scope.
+- `create_resource` and `import_graph` accept `idempotency_key`.
 - `get_blast_radius` reports *potential* impact — not a predicted outage.
 - `retire_resource` / `unlink_resources` need the `retire` scope and are
   soft deletes; there is no hard delete.

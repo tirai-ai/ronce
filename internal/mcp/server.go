@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,16 +26,28 @@ type Backend interface {
 	ListResources(ctx context.Context, actor domain.Actor, f sqlite.ResourceFilter) (*sqlite.Page[domain.Resource], error)
 	GetResource(ctx context.Context, actor domain.Actor, id string) (*domain.Resource, error)
 	ListRelationships(ctx context.Context, actor domain.Actor, f sqlite.RelationshipFilter) (*sqlite.Page[domain.Relationship], error)
+	GetRelationship(ctx context.Context, actor domain.Actor, id string) (*domain.Relationship, error)
 	Topology(ctx context.Context, actor domain.Actor, root string, kinds []string, depth, limit int) (*service.TopologyResult, error)
+	Neighbors(ctx context.Context, actor domain.Actor, id string, limit int) (*service.NeighborResult, error)
 	Dependencies(ctx context.Context, actor domain.Actor, id string, kinds []string, depth, limit int) (*service.AnalysisResult, error)
 	Dependents(ctx context.Context, actor domain.Actor, id string, kinds []string, depth, limit int) (*service.AnalysisResult, error)
 	BlastRadius(ctx context.Context, actor domain.Actor, id string, includeContains bool, depth, limit int) (*service.AnalysisResult, error)
+	ListDocumentationGaps(ctx context.Context, actor domain.Actor, staleDays, limit int, includeIgnored bool) ([]service.DocumentationGap, error)
+	IgnoreGap(ctx context.Context, actor domain.Actor, requestID, id, issue string, in service.GapIgnoreInput) (*sqlite.GapIgnore, error)
+	RestoreGap(ctx context.Context, actor domain.Actor, requestID, id, issue string) error
+	Dashboard(ctx context.Context, actor domain.Actor) (*service.Dashboard, error)
+	ListResourceKinds(ctx context.Context, actor domain.Actor) ([]domain.Kind, error)
+	ListRelationshipKinds(ctx context.Context, actor domain.Actor) ([]domain.Kind, error)
+	EdgeRules(ctx context.Context, actor domain.Actor) (map[string]map[string][]string, error)
 	CreateResource(ctx context.Context, actor domain.Actor, requestID string, in service.ResourceInput, idemKey string) (int, []byte, error)
 	UpdateResource(ctx context.Context, actor domain.Actor, requestID, id string, in service.ResourceInput, expectedVersion int) (*domain.Resource, error)
 	CreateRelationship(ctx context.Context, actor domain.Actor, requestID string, in service.RelationshipInput) (*domain.Relationship, error)
 	UpdateRelationship(ctx context.Context, actor domain.Actor, requestID, id string, in service.RelationshipInput, expectedVersion int) (*domain.Relationship, error)
 	DeleteRelationship(ctx context.Context, actor domain.Actor, requestID, id string, expectedVersion int) error
 	RetireResource(ctx context.Context, actor domain.Actor, requestID, id string, expectedVersion int) error
+	ExportGraph(ctx context.Context, actor domain.Actor) (*service.GraphDocument, error)
+	ValidateImport(ctx context.Context, actor domain.Actor, doc *service.GraphDocument) (*service.ImportReport, error)
+	ImportGraph(ctx context.Context, actor domain.Actor, requestID string, doc *service.GraphDocument, skipConflicts bool, idemKey string) (*service.ImportReport, error)
 	ListAuditEvents(ctx context.Context, actor domain.Actor, f sqlite.AuditFilter) (*sqlite.Page[domain.AuditEvent], error)
 }
 
@@ -145,20 +158,23 @@ type blastIn struct {
 }
 
 type createResourceIn struct {
-	Kind        string         `json:"kind" jsonschema:"registered resource kind"`
-	Name        string         `json:"name"`
-	Description string         `json:"description,omitempty"`
-	Environment string         `json:"environment,omitempty"`
-	Status      string         `json:"status,omitempty" jsonschema:"planned|active|retired|unknown"`
-	Owner       string         `json:"owner,omitempty"`
-	Criticality string         `json:"criticality,omitempty"`
-	Tags        []string       `json:"tags,omitempty"`
-	Properties  map[string]any `json:"properties,omitempty" jsonschema:"kind-specific attributes; no secrets"`
+	Kind           string         `json:"kind" jsonschema:"registered resource kind"`
+	Name           string         `json:"name"`
+	Description    string         `json:"description,omitempty"`
+	Environment    string         `json:"environment,omitempty"`
+	Status         string         `json:"status,omitempty" jsonschema:"planned|active|retired|unknown"`
+	Owner          string         `json:"owner,omitempty"`
+	Criticality    string         `json:"criticality,omitempty"`
+	Tags           []string       `json:"tags,omitempty"`
+	Properties     map[string]any `json:"properties,omitempty" jsonschema:"kind-specific attributes; no secrets"`
+	VerifiedAt     string         `json:"verified_at,omitempty" jsonschema:"RFC3339 timestamp or the literal \"now\""`
+	IdempotencyKey string         `json:"idempotency_key,omitempty" jsonschema:"dedupe key for safe retries"`
 }
 
 type updateResourceIn struct {
 	ID              string         `json:"id"`
 	ExpectedVersion int            `json:"expected_version" jsonschema:"current resource version (optimistic concurrency)"`
+	Kind            *string        `json:"kind,omitempty" jsonschema:"re-type the resource; incident edges must still satisfy edge rules"`
 	Name            *string        `json:"name,omitempty"`
 	Description     *string        `json:"description,omitempty"`
 	Environment     *string        `json:"environment,omitempty"`
@@ -167,6 +183,7 @@ type updateResourceIn struct {
 	Criticality     *string        `json:"criticality,omitempty"`
 	Tags            *[]string      `json:"tags,omitempty"`
 	Properties      map[string]any `json:"properties,omitempty"`
+	VerifiedAt      *string        `json:"verified_at,omitempty" jsonschema:"RFC3339 timestamp or the literal \"now\""`
 }
 
 type linkIn struct {
@@ -196,8 +213,69 @@ type auditIn struct {
 	Limit      int    `json:"limit,omitempty"`
 }
 
+type neighborsIn struct {
+	ID    string `json:"id" jsonschema:"resource ID"`
+	Limit int    `json:"limit,omitempty" jsonschema:"max incident edges (default 500)"`
+}
+
+type gapsIn struct {
+	IncludeIgnored bool `json:"include_ignored,omitempty" jsonschema:"include ignored gaps and their exception metadata"`
+	StaleDays      int  `json:"stale_days,omitempty" jsonschema:"verification staleness threshold in days (default 90)"`
+	Limit          int  `json:"limit,omitempty" jsonschema:"max resources scanned (default 5000)"`
+}
+
+type gapIgnoreIn struct {
+	ID        string `json:"id" jsonschema:"resource ID"`
+	Issue     string `json:"issue" jsonschema:"missing_owner, unknown_status, missing_backup_documentation or stale_verification"`
+	Reason    string `json:"reason,omitempty" jsonschema:"optional explanation"`
+	ExpiresAt string `json:"expires_at,omitempty" jsonschema:"future RFC3339 timestamp; omit for permanent ignore"`
+}
+
+type gapRestoreIn struct {
+	ID    string `json:"id" jsonschema:"resource ID"`
+	Issue string `json:"issue" jsonschema:"documentation gap issue to restore"`
+}
+
+// importIn takes the document as `any`: its schema lives in
+// service.GraphDocument (json.RawMessage fields would otherwise render
+// as arrays) and extra fields are ignored so export_graph output
+// round-trips unchanged.
+type importIn struct {
+	Document       any    `json:"document" jsonschema:"versioned graph document as returned by export_graph: {version:1, resources:[{id,kind,name,description,environment,status,owner,criticality,tags,properties,verified_at}], relationships:[{id,source_id,target_id,kind,properties}]}"`
+	SkipConflicts  bool   `json:"skip_conflicts,omitempty" jsonschema:"skip resources/edges whose IDs already exist instead of failing"`
+	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"dedupe key for safe retries"`
+}
+
+// graphDoc remarshal in.Document into the typed document; malformed
+// input becomes a validation error rather than a panic.
+func (in *importIn) graphDoc() (*service.GraphDocument, error) {
+	b, err := json.Marshal(in.Document)
+	if err != nil {
+		return nil, domain.NewErr(422, "invalid_document", "document must be a JSON object")
+	}
+	var doc service.GraphDocument
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, domain.Errf(422, "invalid_document", "malformed document: %s", err)
+	}
+	return &doc, nil
+}
+
 // boolp returns a *bool for annotation fields.
 func boolp(b bool) *bool { return &b }
+
+// parseVerifiedAt accepts an RFC3339 timestamp or the literal "now".
+func parseVerifiedAt(s string) (*time.Time, error) {
+	if s == "now" {
+		t := time.Now().UTC()
+		return &t, nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil, domain.NewErr(422, "validation",
+			`verified_at must be an RFC3339 timestamp or the literal "now"`)
+	}
+	return &t, nil
+}
 
 func registerTools(srv *sdkmcp.Server, svc Backend) {
 	readOnly := &sdkmcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolp(false)}
@@ -270,6 +348,21 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 	})
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "get_relationship", Annotations: readOnly,
+		Description: "Get one edge by ID including its optimistic-concurrency version. Read it immediately before update_relationship or unlink_resources.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		r, err := svc.GetRelationship(ctx, actor, in.ID)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, r, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name: "get_topology", Annotations: readOnly,
 		Description: "Bounded subgraph around a root resource (or the whole graph bounded by limit). Reports truncation.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in topologyIn) (*sdkmcp.CallToolResult, any, error) {
@@ -330,6 +423,133 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 	})
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "get_neighbors", Annotations: readOnly,
+		Description: "Direct neighborhood: the resource, its incident edges and adjacent resources.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in neighborsIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		res, err := svc.Neighbors(ctx, actor, in.ID, in.Limit)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, res, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "get_documentation_gaps", Annotations: readOnly,
+		Description: "Active documentation gaps. Set include_ignored to include ignored gaps with reason, expiry and actor.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in gapsIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		res, err := svc.ListDocumentationGaps(ctx, actor, in.StaleDays, in.Limit, in.IncludeIgnored)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, map[string]any{"gaps": res}, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "ignore_documentation_gap", Annotations: writing,
+		Description: "Ignore one documentation check on a resource permanently or until expires_at. Reason is optional. Requires write scope.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in gapIgnoreIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		input := service.GapIgnoreInput{Reason: in.Reason}
+		if in.ExpiresAt != "" {
+			expiry, err := time.Parse(time.RFC3339, in.ExpiresAt)
+			if err != nil {
+				return toolErr[any](domain.NewErr(422, "validation", "expires_at must be an RFC3339 timestamp"))
+			}
+			input.ExpiresAt = &expiry
+		}
+		res, err := svc.IgnoreGap(ctx, actor, requestID(req), in.ID, in.Issue, input)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, res, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "restore_documentation_gap", Annotations: writing,
+		Description: "Remove a documentation gap exception so the check is evaluated normally. Requires write scope.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in gapRestoreIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		if err := svc.RestoreGap(ctx, actor, requestID(req), in.ID, in.Issue); err != nil {
+			return toolErr[any](err)
+		}
+		return nil, map[string]any{"id": in.ID, "issue": in.Issue, "restored": true}, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "get_dashboard", Annotations: readOnly,
+		Description: "Aggregate inventory overview: counts by kind, total resources and edges, recently changed resources, documentation gap count.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in struct{}) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		res, err := svc.Dashboard(ctx, actor)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, res, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "list_resource_kinds", Annotations: readOnly,
+		Description: "Registered resource kinds. Consult before create_resource — unknown kinds are rejected.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in struct{}) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		kinds, err := svc.ListResourceKinds(ctx, actor)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, map[string]any{"resource_kinds": kinds}, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "list_relationship_kinds", Annotations: readOnly,
+		Description: "Registered relationship kinds. Consult before link_resources — unknown kinds are rejected.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in struct{}) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		kinds, err := svc.ListRelationshipKinds(ctx, actor)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, map[string]any{"relationship_kinds": kinds}, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "list_edge_rules", Annotations: readOnly,
+		Description: "Edge-constraint matrix: for each relationship kind, which source kinds may point at which target kinds. Absent kinds are unconstrained.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in struct{}) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		rules, err := svc.EdgeRules(ctx, actor)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, map[string]any{"edge_rules": rules}, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name: "create_resource", Annotations: writing,
 		Description: "Create a resource. Search first; use returned IDs for linking. Requires the write scope.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createResourceIn) (*sdkmcp.CallToolResult, any, error) {
@@ -341,12 +561,21 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 		if in.Properties != nil {
 			props, _ = json.Marshal(in.Properties)
 		}
+		var verifiedAt *time.Time
+		if in.VerifiedAt != "" {
+			var err error
+			verifiedAt, err = parseVerifiedAt(in.VerifiedAt)
+			if err != nil {
+				return toolErr[any](err)
+			}
+		}
 		status, body, err := svc.CreateResource(ctx, actor, requestID(req), service.ResourceInput{
 			Kind: &in.Kind, Name: &in.Name, Description: optStr(in.Description),
 			Environment: optStr(in.Environment), Status: optStr(in.Status),
 			Owner: optStr(in.Owner), Criticality: optStr(in.Criticality),
 			Tags: optSlice(in.Tags), Properties: optJSON(props),
-		}, "")
+			VerifiedAt: verifiedAt,
+		}, in.IdempotencyKey)
 		if err != nil {
 			return toolErr[any](err)
 		}
@@ -370,11 +599,40 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 			raw := json.RawMessage(b)
 			props = &raw
 		}
+		var verifiedAt *time.Time
+		if in.VerifiedAt != nil {
+			var err error
+			verifiedAt, err = parseVerifiedAt(*in.VerifiedAt)
+			if err != nil {
+				return toolErr[any](err)
+			}
+		}
 		res, err := svc.UpdateResource(ctx, actor, requestID(req), in.ID, service.ResourceInput{
-			Name: in.Name, Description: in.Description, Environment: in.Environment,
+			Kind: in.Kind, Name: in.Name, Description: in.Description, Environment: in.Environment,
 			Status: in.Status, Owner: in.Owner, Criticality: in.Criticality,
-			Tags: in.Tags, Properties: props,
+			Tags: in.Tags, Properties: props, VerifiedAt: verifiedAt,
 		}, in.ExpectedVersion)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, res, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "verify_resource", Annotations: writing,
+		Description: "Mark a resource verified: set verified_at to now, clearing stale_verification. Single call — the current version is fetched internally; on version_conflict retry.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		cur, err := svc.GetResource(ctx, actor, in.ID)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		now := time.Now().UTC()
+		res, err := svc.UpdateResource(ctx, actor, requestID(req), in.ID,
+			service.ResourceInput{VerifiedAt: &now}, cur.Version)
 		if err != nil {
 			return toolErr[any](err)
 		}
@@ -452,6 +710,59 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 			return toolErr[any](err)
 		}
 		return nil, map[string]string{"status": "retired"}, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "export_graph", Annotations: readOnly,
+		Description: "Export the full active graph (kinds, resources, relationships) as a versioned JSON document.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in struct{}) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		doc, err := svc.ExportGraph(ctx, actor)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, doc, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "validate_import", Annotations: readOnly,
+		Description: "Validate a graph document without writing anything. Requires the write scope; returns a report with conflicts and errors.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in importIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		doc, err := in.graphDoc()
+		if err != nil {
+			return toolErr[any](err)
+		}
+		rep, err := svc.ValidateImport(ctx, actor, doc)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, rep, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "import_graph", Annotations: writing,
+		Description: "Apply a validated graph document atomically. Validates first; use skip_conflicts for idempotent re-import and idempotency_key for safe retries. Requires the write scope.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in importIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		doc, err := in.graphDoc()
+		if err != nil {
+			return toolErr[any](err)
+		}
+		rep, err := svc.ImportGraph(ctx, actor, requestID(req), doc, in.SkipConflicts, in.IdempotencyKey)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, rep, nil
 	})
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{

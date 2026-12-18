@@ -279,13 +279,35 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) gaps(w http.ResponseWriter, r *http.Request) {
-	res, err := s.svc.DocumentationGaps(r.Context(), Actor(r.Context()),
-		queryInt(r, "stale_days", 90), queryInt(r, "limit", 5000))
+	res, err := s.svc.ListDocumentationGaps(r.Context(), Actor(r.Context()),
+		queryInt(r, "stale_days", 90), queryInt(r, "limit", 5000), r.URL.Query().Get("include_ignored") == "true")
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"data": res})
+}
+
+func (s *Server) ignoreGap(w http.ResponseWriter, r *http.Request) {
+	var in service.GapIgnoreInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	res, err := s.svc.IgnoreGap(r.Context(), Actor(r.Context()), RequestID(r.Context()), r.PathValue("id"), r.PathValue("issue"), in)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"data": res})
+}
+
+func (s *Server) restoreGap(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.RestoreGap(r.Context(), Actor(r.Context()), RequestID(r.Context()), r.PathValue("id"), r.PathValue("issue")); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---- audit ----

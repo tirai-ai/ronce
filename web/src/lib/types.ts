@@ -202,11 +202,25 @@ export interface Dashboard {
   edges: number;
   recently_changed: Resource[];
   documentation_gaps: number;
+  gap_summary: { active: number; ignored: number; resolved: number };
+}
+
+export interface GapIgnore {
+  resource_id: string;
+  issue: string;
+  reason: string;
+  expires_at: string | null;
+  check_passed?: boolean;
+  actor_id: string;
+  actor_type: string;
+  actor_name: string;
+  created_at: string;
 }
 
 export interface DocumentationGap {
   resource: Resource;
   issues: string[];
+  ignored?: GapIgnore[];
 }
 
 export interface GraphDocument {

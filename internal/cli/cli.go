@@ -407,7 +407,7 @@ func exportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			doc, err := c.Export(context.Background())
+			doc, err := c.ExportGraph(context.Background(), domain.Actor{})
 			if err != nil {
 				return err
 			}
@@ -449,13 +449,13 @@ func importCmd() *cobra.Command {
 				return fmt.Errorf("parse document: %w", err)
 			}
 			if boolFlag(cmd, "dry-run") {
-				rep, err := c.ImportValidate(context.Background(), &doc)
+				rep, err := c.ValidateImport(context.Background(), domain.Actor{}, &doc)
 				if err != nil {
 					return err
 				}
 				return print(cmd, rep)
 			}
-			rep, err := c.Import(context.Background(), &doc,
+			rep, err := c.ImportGraph(context.Background(), domain.Actor{}, "", &doc,
 				boolFlag(cmd, "skip-conflicts"), must(cmd, "idempotency-key"))
 			if err != nil {
 				return err

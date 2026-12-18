@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Search01Icon } from "@hugeicons/core-free-icons";
+import { NetworkIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { KindBadge } from "@/components/badges";
 import {
@@ -17,18 +17,29 @@ import { useMe } from "@/lib/auth";
 import { NAV } from "@/lib/nav";
 import type { Page, Resource } from "@/lib/types";
 
-// ipOf surfaces the resource's address (ip_address/cidr/…) so IP matches are
-// inspectable in the result row, not just its hostname-style name.
-function ipOf(r: Resource): string | null {
-  const p = r.properties ?? {};
-  for (const k of ["ip_address", "ip", "address", "cidr"]) {
-    if (p[k] != null) return String(p[k]);
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    topologyFocus?: number;
   }
-  for (const v of Object.values(p)) {
-    const s = String(v);
-    if (/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(s)) return s;
+}
+
+// Prefer the address matching the query when a resource has multiple IPs.
+function ipOf(r: Resource, query: string): string | null {
+  const properties = r.properties ?? {};
+  const addresses = new Set<string>();
+  for (const key of ["private_ip", "public_ip", "vip", "ip_address", "ip", "address", "cidr"]) {
+    const value = properties[key];
+    if (typeof value === "string" && value) addresses.add(value);
   }
-  return null;
+  for (const value of Object.values(properties)) {
+    const address = String(value);
+    if (/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(address)) addresses.add(address);
+  }
+  const candidates = [...addresses];
+  const matching = candidates.find((address) =>
+    address.toLowerCase().includes(query.toLowerCase()),
+  );
+  return matching ?? candidates[0] ?? null;
 }
 
 export function CommandPalette({
@@ -79,7 +90,7 @@ export function CommandPalette({
       shouldFilter={false}
     >
       <CommandInput
-        placeholder="Search resources…"
+        placeholder="Search resources or IP addresses…"
         value={q}
         onValueChange={setQ}
         loading={isFetching}
@@ -102,13 +113,17 @@ export function CommandPalette({
           <>
             <CommandGroup heading="Resources">
               {results.map((r) => {
-                const ip = ipOf(r);
+                const ip = ipOf(r, dq);
                 return (
                   <CommandItem
                     key={r.id}
                     value={`res:${r.id}`}
                     onSelect={select(() =>
-                      navigate({ to: "/resources/$id", params: { id: r.id } }),
+                      navigate({
+                        to: "/topology",
+                        search: { root: r.id, sel: r.id },
+                        state: { topologyFocus: Date.now() },
+                      }),
                     )}
                   >
                     <span className="truncate font-medium">{r.name}</span>
@@ -130,11 +145,17 @@ export function CommandPalette({
             </CommandGroup>
             <CommandGroup heading="Actions">
               <CommandItem
-                value="goto:inventory"
-                onSelect={select(() => navigate({ to: "/inventory", search: { q: dq } }))}
+                value="goto:topology"
+                onSelect={select(() =>
+                  navigate({
+                    to: "/topology",
+                    search: results[0] ? { root: results[0].id, sel: results[0].id } : {},
+                    state: { topologyFocus: Date.now() },
+                  }),
+                )}
               >
-                <HugeiconsIcon icon={Search01Icon} strokeWidth={2} className="size-4" />
-                Search “{dq}” in Inventory
+                <HugeiconsIcon icon={NetworkIcon} strokeWidth={2} className="size-4" />
+                Show “{dq}” in Topology
                 <CommandShortcut>↵</CommandShortcut>
               </CommandItem>
             </CommandGroup>

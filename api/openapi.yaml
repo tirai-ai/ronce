@@ -678,6 +678,7 @@ paths:
       operationId: documentationGaps
       parameters:
         - { name: stale_days, in: query, schema: { type: integer, default: 90 } }
+        - { name: include_ignored, in: query, schema: { type: boolean, default: false } }
         - { name: limit, in: query, schema: { type: integer, default: 5000 } }
       responses:
         "200":
@@ -685,6 +686,40 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GapsResponse" }
+
+  /resources/{id}/gaps/{issue}/ignore:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: issue, in: path, required: true, schema: { $ref: "#/components/schemas/GapIssue" } }
+    post:
+      tags: [analysis]
+      summary: Ignore a documentation gap (write permission)
+      operationId: ignoreDocumentationGap
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 2000 }
+                expires_at: { type: string, format: date-time, description: Future timestamp; omitted for permanent ignore }
+      responses:
+        "200":
+          description: Gap exception
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/GapIgnore" }
+    delete:
+      tags: [analysis]
+      summary: Restore a documentation gap (write permission)
+      operationId: restoreDocumentationGap
+      responses:
+        "204":
+          description: Gap exception removed
 
   /audit-events:
     get:
@@ -1139,21 +1174,43 @@ components:
         recently_changed:
           type: array
           items: { $ref: "#/components/schemas/Resource" }
-        documentation_gaps: { type: integer }
+        documentation_gaps: { type: integer, description: Resources with active documentation gaps }
+        gap_summary:
+          type: object
+          properties:
+            active: { type: integer }
+            ignored: { type: integer }
+            resolved: { type: integer, description: Currently passing checks }
     DashboardResponse:
       type: object
       properties:
         data: { $ref: "#/components/schemas/Dashboard" }
 
+    GapIssue:
+      type: string
+      enum: [missing_owner, unknown_status, missing_backup_documentation, stale_verification]
+    GapIgnore:
+      type: object
+      properties:
+        resource_id: { type: string }
+        issue: { $ref: "#/components/schemas/GapIssue" }
+        reason: { type: string }
+        expires_at: { type: string, format: date-time, nullable: true }
+        check_passed: { type: boolean, description: The check currently passes or does not apply }
+        actor_id: { type: string }
+        actor_type: { type: string }
+        actor_name: { type: string }
+        created_at: { type: string, format: date-time }
     DocumentationGap:
       type: object
       properties:
         resource: { $ref: "#/components/schemas/Resource" }
         issues:
           type: array
-          items:
-            type: string
-            enum: [missing_owner, unknown_status, missing_backup_documentation, stale_verification]
+          items: { $ref: "#/components/schemas/GapIssue" }
+        ignored:
+          type: array
+          items: { $ref: "#/components/schemas/GapIgnore" }
     GapsResponse:
       type: object
       properties:

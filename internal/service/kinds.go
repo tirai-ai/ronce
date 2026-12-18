@@ -21,6 +21,12 @@ func (s *Service) ListRelationshipKinds(ctx context.Context, actor domain.Actor)
 	return s.db.ListRelationshipKinds(ctx)
 }
 
+// EdgeRules returns the static edge-constraint matrix. Like the REST
+// endpoint it needs no scope — the matrix is public config, not data.
+func (s *Service) EdgeRules(_ context.Context, _ domain.Actor) (map[string]map[string][]string, error) {
+	return domain.EdgeRules, nil
+}
+
 // ListAuditEvents returns the audit log (admin session or audit scope).
 func (s *Service) ListAuditEvents(ctx context.Context, actor domain.Actor, f sqlite.AuditFilter) (*sqlite.Page[domain.AuditEvent], error) {
 	if !actor.Can(domain.PermAuditRead) {
