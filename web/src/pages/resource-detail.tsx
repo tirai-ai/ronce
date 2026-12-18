@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
@@ -59,6 +59,7 @@ import { ENVS, layerTone, STATUSES } from "@/lib/types";
 import type {
   AuditEvent,
   DocumentationGap,
+  EdgeRules,
   Kind,
   NeighborResult,
   Page,
@@ -480,6 +481,30 @@ function AddRelationshipDialog({
     queryKey: ["relationship-kinds"],
     queryFn: async () => (await api.get<{ data: Kind[] }>("/relationship-kinds")).data,
   });
+  const { data: rules } = useQuery({
+    queryKey: ["edge-rules"],
+    queryFn: async () => (await api.get<{ data: EdgeRules }>("/edge-rules")).data,
+    staleTime: 60_000,
+  });
+
+  // Kinds the "other" side may have, given direction + selected edge kind.
+  // undefined = unconstrained; [] = nothing valid.
+  const allowedKinds = useMemo(() => {
+    const m = rules?.[kind];
+    if (!m) return undefined;
+    if (direction === "out") return m[resource.kind] ?? [];
+    return Object.entries(m)
+      .filter(([, tgts]) => tgts.includes(resource.kind))
+      .map(([s]) => s);
+  }, [rules, kind, direction, resource.kind]);
+
+  const edgeAllows = (otherKind: string, k = kind) => {
+    const m = rules?.[k];
+    if (!m) return true;
+    return direction === "out"
+      ? (m[resource.kind] ?? []).includes(otherKind)
+      : (m[otherKind] ?? []).includes(resource.kind);
+  };
 
   const { data: candidates } = useQuery({
     queryKey: ["rel-candidates", otherQuery],
@@ -554,8 +579,8 @@ function AddRelationshipDialog({
         <DialogHeader>
           <DialogTitle>Add relationship</DialogTitle>
           <DialogDescription>
-            Build the edge, then pick the other side. contains edges that would create a cycle are
-            rejected; self-edges are not allowed for built-in kinds.
+            Build the edge, then pick the other side. Each relationship kind only accepts certain
+            source→target kinds; the picker below filters to valid targets.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -566,7 +591,13 @@ function AddRelationshipDialog({
               <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border" />
               <ChevronDown className="absolute bottom-0 left-1/2 size-3.5 -translate-x-1/2 translate-y-1/2 text-muted-foreground" />
               <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-                <Select value={kind} onValueChange={setKind}>
+                <Select
+                  value={kind}
+                  onValueChange={(v) => {
+                    setKind(v);
+                    if (other && !edgeAllows(other.kind, v)) setOther(null);
+                  }}
+                >
                   <SelectTrigger
                     size="sm"
                     style={{ backgroundColor: "var(--card)" }}
@@ -596,7 +627,18 @@ function AddRelationshipDialog({
             {direction === "out" ? otherSlot : selfCard}
           </div>
 
-          {!other && (
+          {allowedKinds && allowedKinds.length > 0 && !other && (
+            <p className="font-mono text-[10px] text-muted-foreground">
+              accepts: {allowedKinds.join(", ")}
+            </p>
+          )}
+          {allowedKinds?.length === 0 && (
+            <p className="font-mono text-[10px] text-amber-500">
+              {resource.kind} cannot be a {direction === "out" ? "source" : "target"} of {kind} —
+              flip direction or pick another kind.
+            </p>
+          )}
+          {!other && allowedKinds?.length !== 0 && (
             <div className="space-y-1.5">
               <Input
                 ref={searchRef}
@@ -607,6 +649,7 @@ function AddRelationshipDialog({
               <div className="max-h-40 overflow-auto rounded-md border border-border">
                 {(candidates ?? [])
                   .filter((c) => c.id !== resourceId)
+                  .filter((c) => !allowedKinds || allowedKinds.includes(c.kind))
                   .map((c) => (
                     <button
                       key={c.id}

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Plus, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { pairsToProps, PropertiesEditor, type PropPair } from "@/components/properties-editor";
@@ -38,7 +38,9 @@ import {
 import { api, ApiError, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { ENVS, OSI_LAYERS, STATUSES, type Kind, type OSILayer, type Resource } from "@/lib/types";
+import { ENVS, OSI_LAYERS, STATUSES, type Kind, type Page, type Resource } from "@/lib/types";
+
+const PAGE_SIZE = 50;
 
 export function InventoryPage() {
   const navigate = useNavigate();
@@ -54,8 +56,10 @@ export function InventoryPage() {
     environment: search.environment ?? "",
     status: search.status ?? "",
     owner: search.owner ?? "",
+    layer,
     q,
   };
+  const filtersKey = JSON.stringify(filters);
 
   const setFilter = (k: string, v: string) => {
     navigate({
@@ -74,30 +78,28 @@ export function InventoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qDraft, q]);
 
+  // Cursor stack: stack[i-1] is the cursor that produced page i. Page 1 = [].
+  // Not a filter — lives in component state, resets when filters change.
+  const [stack, setStack] = useState<string[]>([]);
+  useEffect(() => setStack([]), [filtersKey]);
+  const cursor = stack[stack.length - 1] ?? "";
+  const page = stack.length + 1;
+
   const { data: kinds } = useQuery({
     queryKey: ["resource-kinds"],
     queryFn: async () => (await api.get<{ data: Kind[] }>("/resource-kinds")).data,
   });
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["resources", filters],
+    queryKey: ["resources", filters, cursor],
     queryFn: async () =>
-      await api.get<{ data: Resource[]; next_cursor: string; has_more: boolean }>(
-        "/resources" + qs({ ...filters, limit: 200 }),
+      await api.get<Page<Resource>>(
+        "/resources" + qs({ ...filters, cursor: cursor || undefined, limit: PAGE_SIZE }),
       ),
     placeholderData: keepPreviousData,
   });
 
-  const kindLayer = useMemo(() => {
-    const m = new Map<string, OSILayer>();
-    for (const k of kinds ?? []) m.set(k.name, k.osi_layer ?? "infra");
-    return m;
-  }, [kinds]);
-
-  const rows = useMemo(
-    () => (data?.data ?? []).filter((r) => !layer || kindLayer.get(r.kind) === layer),
-    [data, layer, kindLayer],
-  );
+  const rows = data?.data ?? [];
 
   const envCount = new Set(rows.map((r) => r.environment).filter(Boolean)).size;
 
@@ -178,7 +180,7 @@ export function InventoryPage() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className={cn(isFetching && "opacity-50 transition-opacity")}>
             {rows.map((r) => (
               <TableRow
                 key={r.id}
@@ -237,6 +239,30 @@ export function InventoryPage() {
             )}
           </TableBody>
         </Table>
+      </div>
+
+      <div className="flex items-center justify-between">
+        <span className="font-mono text-xs text-muted-foreground">
+          Page {page} · {rows.length} resources
+        </span>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setStack(stack.slice(0, -1))}
+            disabled={stack.length === 0 || isFetching}
+          >
+            <ChevronLeft className="size-3.5" /> Prev
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => data?.next_cursor && setStack([...stack, data.next_cursor])}
+            disabled={!data?.has_more || isFetching}
+          >
+            Next <ChevronRight className="size-3.5" />
+          </Button>
+        </div>
       </div>
       {isFetching && <p className="text-xs text-muted-foreground">Refreshing…</p>}
     </div>

@@ -308,6 +308,7 @@ paths:
         - { name: status, in: query, schema: { type: string, enum: [planned, active, retired, unknown] } }
         - { name: owner, in: query, schema: { type: string } }
         - { name: tag, in: query, schema: { type: string } }
+        - { name: layer, in: query, schema: { type: string, enum: [infra, L3, L4, L7] }, description: OSI layer of the resource's kind }
         - { name: q, in: query, schema: { type: string }, description: Full-text search }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 5000 } }
@@ -622,7 +623,7 @@ paths:
   /resource-kinds:
     get:
       tags: [kinds]
-      summary: List resource kinds (built-in + custom)
+      summary: List resource kinds (built-in; kind set is frozen)
       operationId: listResourceKinds
       responses:
         "200":
@@ -630,25 +631,10 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/KindListResponse" }
-    post:
-      tags: [kinds]
-      summary: Register a resource kind (admin)
-      operationId: createResourceKind
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/KindInput" }
-      responses:
-        "201":
-          description: Registered
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/KindResponse" }
   /relationship-kinds:
     get:
       tags: [kinds]
-      summary: List relationship kinds
+      summary: List relationship kinds (built-in; kind set is frozen)
       operationId: listRelationshipKinds
       responses:
         "200":
@@ -656,21 +642,30 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/KindListResponse" }
-    post:
+  /edge-rules:
+    get:
       tags: [kinds]
-      summary: Register a relationship kind (admin)
-      operationId: createRelationshipKind
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/KindInput" }
+      summary: Edge-constraint matrix (allowed source→target kinds per relationship kind)
+      operationId: edgeRules
       responses:
-        "201":
-          description: Registered
+        "200":
+          description: |-
+            Map of relationship kind → source kind → allowed target kinds.
+            Relationship kinds absent from the map are unconstrained
+            (depends_on). A source kind absent from a kind's entry has no
+            allowed targets. Kinds are frozen to the built-in set.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/KindResponse" }
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      additionalProperties:
+                        type: array
+                        items: { type: string }
 
   /export:
     get:
@@ -1096,13 +1091,6 @@ components:
           enum: [infra, L3, L4, L7]
           description: "resource-kind band for stratified topology views (L5/L6 collapse into L7)"
         created_at: { type: string, format: date-time }
-    KindInput:
-      type: object
-      required: [name]
-      properties:
-        name: { type: string, pattern: "^[a-z][a-z0-9_]{0,63}$" }
-        description: { type: string }
-        osi_layer: { type: string, enum: [infra, L3, L4, L7], default: infra }
     KindResponse:
       type: object
       properties:

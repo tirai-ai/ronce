@@ -85,9 +85,8 @@ func (s *Server) routes() {
 
 	// Kinds.
 	authed("GET /api/v1/resource-kinds", s.listResourceKinds)
-	authed("POST /api/v1/resource-kinds", s.createResourceKind)
 	authed("GET /api/v1/relationship-kinds", s.listRelationshipKinds)
-	authed("POST /api/v1/relationship-kinds", s.createRelationshipKind)
+	authed("GET /api/v1/edge-rules", s.edgeRules)
 
 	// Import/export.
 	authed("GET /api/v1/export", s.exportGraph)

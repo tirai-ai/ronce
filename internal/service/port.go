@@ -92,12 +92,8 @@ func (s *Service) validateImport(ctx context.Context, doc *GraphDocument) *Impor
 	ids := map[string]bool{}
 	kindNames := map[string]bool{}
 	relKindNames := map[string]bool{}
-	for _, k := range doc.ResourceKinds {
-		kindNames[k.Name] = true
-	}
-	for _, k := range doc.RelationshipKinds {
-		relKindNames[k.Name] = true
-	}
+	// Kinds are frozen: only kinds already registered in the DB are valid;
+	// kind lists in the document are informational and cannot create kinds.
 	if rk, err := s.db.ListResourceKinds(ctx); err == nil {
 		for _, k := range rk {
 			kindNames[k.Name] = true
@@ -133,6 +129,10 @@ func (s *Service) validateImport(ctx context.Context, doc *GraphDocument) *Impor
 			}
 		}
 	}
+	idKinds := map[string]string{}
+	for _, r := range doc.Resources {
+		idKinds[r.ID] = r.Kind
+	}
 	for i, e := range doc.Relationships {
 		label := fmt.Sprintf("relationships[%d]", i)
 		if !ids[e.SourceID] {
@@ -143,6 +143,14 @@ func (s *Service) validateImport(ctx context.Context, doc *GraphDocument) *Impor
 		}
 		if !relKindNames[e.Kind] {
 			rep.Errors = append(rep.Errors, label+fmt.Sprintf(": unknown kind %q", e.Kind))
+			continue
+		}
+		if sk, ok1 := idKinds[e.SourceID]; ok1 {
+			if tk, ok2 := idKinds[e.TargetID]; ok2 &&
+				!domain.EdgeAllowed(e.Kind, sk, tk) {
+				rep.Errors = append(rep.Errors,
+					label+fmt.Sprintf(": %q cannot %s %q", sk, e.Kind, tk))
+			}
 		}
 	}
 	rep.Valid = len(rep.Errors) == 0
@@ -162,45 +170,6 @@ func (s *Service) ImportGraph(ctx context.Context, actor domain.Actor, requestID
 	}
 
 	err := s.db.InWriteTx(ctx, func(tx *sql.Tx) error {
-		// Create missing custom kinds first.
-		for _, k := range doc.ResourceKinds {
-			if k.BuiltIn {
-				continue
-			}
-			var n int
-			if err := tx.QueryRowContext(ctx,
-				"SELECT COUNT(*) FROM resource_kinds WHERE name=?", k.Name).Scan(&n); err != nil {
-				return err
-			}
-			if n == 0 {
-				layer := k.OSILayer
-				if !domain.ValidOSILayer(layer) || layer == "" {
-					layer = domain.LayerInfra
-				}
-				if _, err := tx.ExecContext(ctx,
-					`INSERT INTO resource_kinds (id, name, description, built_in, osi_layer, created_at)
-					 VALUES (?,?,?,0,?,?)`, k.ID, k.Name, k.Description, layer, sqlite.Now()); err != nil {
-					return err
-				}
-			}
-		}
-		for _, k := range doc.RelationshipKinds {
-			if k.BuiltIn {
-				continue
-			}
-			var n int
-			if err := tx.QueryRowContext(ctx,
-				"SELECT COUNT(*) FROM relationship_kinds WHERE name=?", k.Name).Scan(&n); err != nil {
-				return err
-			}
-			if n == 0 {
-				if _, err := tx.ExecContext(ctx,
-					`INSERT INTO relationship_kinds (id, name, description, built_in, created_at)
-					 VALUES (?,?,?,0,?)`, k.ID, k.Name, k.Description, sqlite.Now()); err != nil {
-					return err
-				}
-			}
-		}
 		for _, r := range doc.Resources {
 			var n int
 			if err := tx.QueryRowContext(ctx,

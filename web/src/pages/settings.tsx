@@ -49,7 +49,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import type { APIToken, CreatedToken, GraphDocument, ImportReport, Kind, User } from "@/lib/types";
+import type {
+  APIToken,
+  CreatedToken,
+  EdgeRules,
+  GraphDocument,
+  ImportReport,
+  Kind,
+  User,
+} from "@/lib/types";
 
 export function SettingsPage() {
   const { data: me } = useMe();
@@ -119,7 +127,7 @@ export function SettingsPage() {
           </TabsContent>
         )}
         <TabsContent value="kinds" className="pt-4">
-          <KindsTab isAdmin={isAdmin} />
+          <KindsTab />
         </TabsContent>
         <TabsContent value="data" className="pt-4">
           <DataTab canWrite={isAdmin || me?.user?.role === "editor"} />
@@ -633,8 +641,7 @@ function TokensTab() {
   );
 }
 
-function KindsTab({ isAdmin }: { isAdmin: boolean }) {
-  const qc = useQueryClient();
+function KindsTab() {
   const { data: resourceKinds } = useQuery({
     queryKey: ["resource-kinds"],
     queryFn: async () => (await api.get<{ data: Kind[] }>("/resource-kinds")).data,
@@ -643,111 +650,19 @@ function KindsTab({ isAdmin }: { isAdmin: boolean }) {
     queryKey: ["relationship-kinds"],
     queryFn: async () => (await api.get<{ data: Kind[] }>("/relationship-kinds")).data,
   });
-  const [form, setForm] = useState({
-    name: "",
-    description: "",
-    which: "resource",
-    layer: "infra",
-  });
-  const [open, setOpen] = useState(false);
-
-  const create = useMutation({
-    mutationFn: () =>
-      api.post(form.which === "resource" ? "/resource-kinds" : "/relationship-kinds", {
-        name: form.name,
-        description: form.description || undefined,
-        ...(form.which === "resource" ? { osi_layer: form.layer } : {}),
-      }),
-    onSuccess: () => {
-      toast.success("kind registered");
-      qc.invalidateQueries({ queryKey: ["resource-kinds"] });
-      qc.invalidateQueries({ queryKey: ["relationship-kinds"] });
-      setOpen(false);
-      setForm({ name: "", description: "", which: "resource", layer: "infra" });
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "create failed"),
+  const { data: rules } = useQuery({
+    queryKey: ["edge-rules"],
+    queryFn: async () => (await api.get<{ data: EdgeRules }>("/edge-rules")).data,
   });
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <div>
-          <CardTitle className="text-base">Kinds</CardTitle>
-          <CardDescription>
-            Custom kinds extend the built-in taxonomy. Names must match{" "}
-            <code className="font-mono text-xs">^[a-z][a-z0-9_]{"{0,63}"}$</code>.
-          </CardDescription>
-        </div>
-        {isAdmin && (
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm" className="gap-1.5">
-                <Plus className="size-4" /> New kind
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Register kind</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label>Type</Label>
-                  <Select value={form.which} onValueChange={(v) => setForm({ ...form, which: v })}>
-                    <SelectTrigger className="w-48">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="resource">resource kind</SelectItem>
-                      <SelectItem value="relationship">relationship kind</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Name</Label>
-                  <Input
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="certificate"
-                  />
-                </div>
-                {form.which === "resource" && (
-                  <div className="space-y-1.5">
-                    <Label>OSI layer</Label>
-                    <Select
-                      value={form.layer}
-                      onValueChange={(v) => setForm({ ...form, layer: v })}
-                    >
-                      <SelectTrigger className="w-48">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="infra">infra (physical/org)</SelectItem>
-                        <SelectItem value="L3">L3 — network</SelectItem>
-                        <SelectItem value="L4">L4 — transport</SelectItem>
-                        <SelectItem value="L7">L7 — application</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-                <div className="space-y-1.5">
-                  <Label>Description</Label>
-                  <Input
-                    value={form.description}
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setOpen(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={() => create.mutate()} disabled={create.isPending || !form.name}>
-                  Register
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        )}
+      <CardHeader>
+        <CardTitle className="text-base">Kinds</CardTitle>
+        <CardDescription>
+          The taxonomy is built-in and fixed — edge rules below constrain which kinds a relationship
+          may connect.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div>
@@ -761,11 +676,6 @@ function KindsTab({ isAdmin }: { isAdmin: boolean }) {
                 <Badge variant="secondary" className="font-mono text-[10px]">
                   {k.osi_layer ?? "infra"}
                 </Badge>
-                {k.built_in ? (
-                  <span className="text-xs text-muted-foreground">built-in</span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">custom</span>
-                )}
               </span>
             ))}
           </div>
@@ -774,19 +684,25 @@ function KindsTab({ isAdmin }: { isAdmin: boolean }) {
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Relationship kinds
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(relKinds ?? []).map((k) => (
-              <span key={k.id} className="flex items-center gap-1.5" title={k.description}>
-                <Badge variant="outline" className="font-mono text-xs">
-                  {k.name}
-                </Badge>
-                {k.built_in ? (
-                  <span className="text-xs text-muted-foreground">built-in</span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">custom</span>
-                )}
-              </span>
-            ))}
+          <div className="space-y-1.5">
+            {(relKinds ?? []).map((k) => {
+              const m = rules?.[k.name];
+              const summary = !m
+                ? "any kind → any kind"
+                : Object.entries(m)
+                    .map(([s, t]) => `${s} → ${t.join("|")}`)
+                    .join(";  ");
+              return (
+                <div key={k.id} className="flex items-baseline gap-3" title={k.description}>
+                  <Badge variant="outline" className="shrink-0 font-mono text-xs">
+                    {k.name}
+                  </Badge>
+                  <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
+                    {summary}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </CardContent>

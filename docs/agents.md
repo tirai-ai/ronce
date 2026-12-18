@@ -86,14 +86,19 @@ authorization and audit:
 }
 ```
 
-## Resource kinds and OSI layers
+## Resource kinds, OSI layers and edge rules
 
-`GET /api/v1/resource-kinds` lists registered kinds with their
-`osi_layer` (`infra` | `L3` | `L4` | `L7`). Custom kinds are created via
-`POST /api/v1/resource-kinds` with `{name, description, osi_layer}`;
-an omitted layer defaults to `infra`. Layer membership drives the
-topology page's stratified OSI view — agents don't need it for
-traversal, but should pick the right band when registering kinds.
+`GET /api/v1/resource-kinds` lists the built-in kinds with their
+`osi_layer` (`infra` | `L3` | `L4` | `L7`). The kind set is frozen —
+only built-in kinds exist; there is no way to register custom kinds.
+Layer membership drives the topology page's stratified OSI view.
+
+`GET /api/v1/edge-rules` returns the edge-constraint matrix:
+for each relationship kind, which source kinds may point at which
+target kinds (`{"hosts": {"server": ["vm", "container", …]}, …}`).
+`link_resources` enforces it — an invalid pair fails with 422
+`invalid_edge`. `depends_on` is absent from the matrix and stays
+unconstrained; `contains` is additionally acyclic.
 
 ## Tools
 

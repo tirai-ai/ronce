@@ -18,6 +18,7 @@ type ResourceFilter struct {
 	Status      string
 	Owner       string
 	Tag         string
+	Layer       string // OSI layer of the resource's kind
 	Query       string // FTS query
 	Cursor      string
 	Limit       int
@@ -103,6 +104,11 @@ func (db *DB) ListResources(ctx context.Context, f ResourceFilter) (*Page[domain
 	if f.Tag != "" {
 		where = append(where, "EXISTS (SELECT 1 FROM json_each(resources.tags) je WHERE je.value = ?)")
 		args = append(args, f.Tag)
+	}
+	if f.Layer != "" {
+		where = append(where,
+			"kind IN (SELECT name FROM resource_kinds WHERE osi_layer = ?)")
+		args = append(args, f.Layer)
 	}
 	if q := ftsQuery(f.Query); q != "" {
 		// FTS5 match on the external-content table joined by rowid.

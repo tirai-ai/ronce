@@ -180,7 +180,10 @@ func TestRelationshipDuplicateRejected(t *testing.T) {
 func TestContainsCycleRejected(t *testing.T) {
 	svc := newTestSvc(t)
 	ctx := context.Background()
-	a := mustCreate(t, svc, admin, resInput("site", "dc1"))
+	// server→server containment is legal (chassis → blades), so a
+	// server-only triangle exercises the cycle guard rather than the
+	// edge-kind matrix.
+	a := mustCreate(t, svc, admin, resInput("server", "chassis"))
 	b := mustCreate(t, svc, admin, resInput("server", "rack1"))
 	c := mustCreate(t, svc, admin, resInput("server", "node1"))
 
@@ -410,22 +413,41 @@ func TestKindOSILayer(t *testing.T) {
 			t.Errorf("kind %s layer = %q, want %q", name, layers[name], want)
 		}
 	}
-	// Custom kind with explicit layer persists.
-	k, err := svc.CreateResourceKind(ctx, admin, "mqtt_broker", "IoT broker", "L7", "r")
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestEdgeKindMatrix(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	db := mustCreate(t, svc, admin, resInput("server", "db-01"))
+	region := mustCreate(t, svc, admin, resInput("region", "ap-southeast-3"))
+	backup := mustCreate(t, svc, admin, resInput("backup", "s3-backups"))
+	host := mustCreate(t, svc, admin, resInput("server", "web-01"))
+
+	link := func(src, tgt, kind string) error {
+		_, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+			SourceID: strp(src), TargetID: strp(tgt), Kind: strp(kind)})
+		return err
 	}
-	if k.OSILayer != "L7" {
-		t.Fatalf("custom kind layer = %q", k.OSILayer)
+
+	// A server cannot back up to a region — regions are locations, not
+	// backup destinations.
+	if err := link(db.ID, region.ID, domain.RelBacksUpTo); err == nil {
+		t.Fatal("server backs_up_to region accepted")
 	}
-	// Empty layer defaults to infra.
-	k2, err := svc.CreateResourceKind(ctx, admin, "widget", "", "", "r")
-	if err != nil || k2.OSILayer != "infra" {
-		t.Fatalf("default layer: k=%v err=%v", k2, err)
+	if err := link(db.ID, backup.ID, domain.RelBacksUpTo); err != nil {
+		t.Fatalf("server backs_up_to backup rejected: %v", err)
 	}
-	// Invalid layer rejected.
-	if _, err := svc.CreateResourceKind(ctx, admin, "bad", "", "L9", "r"); err == nil {
-		t.Fatal("invalid osi_layer accepted")
+	// depends_on is unconstrained — a server may depend on a region.
+	if err := link(db.ID, region.ID, domain.RelDependsOn); err != nil {
+		t.Fatalf("server depends_on region rejected: %v", err)
+	}
+	// hosts direction is infra → workload: region hosts server is valid…
+	if err := link(region.ID, host.ID, domain.RelHosts); err != nil {
+		t.Fatalf("region hosts server rejected: %v", err)
+	}
+	// …but the reverse is not.
+	if err := link(host.ID, region.ID, domain.RelHosts); err == nil {
+		t.Fatal("server hosts region accepted")
 	}
 }
 
@@ -635,5 +657,28 @@ func TestCursorPagination(t *testing.T) {
 			t.Fatal("cursor returned duplicate row")
 		}
 		seen[r.ID] = true
+	}
+}
+
+func TestLayerFilter(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	mustCreate(t, svc, admin, resInput("server", "l3-host"))   // L3
+	mustCreate(t, svc, admin, resInput("database", "l7-db"))   // L7
+	mustCreate(t, svc, admin, resInput("provider", "infra-p")) // infra
+
+	page, err := svc.ListResources(ctx, admin, sqlite.ResourceFilter{Layer: "L7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Data) != 1 || page.Data[0].Name != "l7-db" {
+		t.Fatalf("L7 filter got %v", page.Data)
+	}
+	page, err = svc.ListResources(ctx, admin, sqlite.ResourceFilter{Layer: "L3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Data) != 1 || page.Data[0].Name != "l3-host" {
+		t.Fatalf("L3 filter got %v", page.Data)
 	}
 }

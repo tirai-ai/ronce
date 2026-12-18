@@ -96,6 +96,7 @@ export function CenteredShell({
   mode: "login" | "setup";
 }) {
   const { theme, setTheme } = useTheme();
+  const { data: setupRequired } = useSetupRequired();
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-background p-6 text-foreground">
       <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[600px] -translate-x-1/2 rounded-full bg-indigo-500/15 blur-3xl" />
@@ -118,26 +119,28 @@ export function CenteredShell({
           </Button>
         </div>
 
-        <div className="grid grid-cols-2 rounded-xl border border-border bg-muted/80 p-1 text-xs font-medium">
-          <Link
-            to="/login"
-            className={cn(
-              "rounded-lg py-1.5 text-center transition",
-              mode === "login" ? "bg-card shadow-sm" : "text-muted-foreground",
-            )}
-          >
-            Sign in
-          </Link>
-          <Link
-            to="/setup"
-            className={cn(
-              "rounded-lg py-1.5 text-center transition",
-              mode === "setup" ? "bg-card shadow-sm" : "text-muted-foreground",
-            )}
-          >
-            First-run setup
-          </Link>
-        </div>
+        {setupRequired === true && (
+          <div className="grid grid-cols-2 rounded-xl border border-border bg-muted/80 p-1 text-xs font-medium">
+            <Link
+              to="/login"
+              className={cn(
+                "rounded-lg py-1.5 text-center transition",
+                mode === "login" ? "bg-card shadow-sm" : "text-muted-foreground",
+              )}
+            >
+              Sign in
+            </Link>
+            <Link
+              to="/setup"
+              className={cn(
+                "rounded-lg py-1.5 text-center transition",
+                mode === "setup" ? "bg-card shadow-sm" : "text-muted-foreground",
+              )}
+            >
+              First-run setup
+            </Link>
+          </div>
+        )}
 
         {children}
       </div>

@@ -84,6 +84,10 @@ export interface Kind {
   created_at: string;
 }
 
+// Edge-constraint matrix from GET /edge-rules: relationship kind →
+// source kind → allowed target kinds. Absent kinds are unconstrained.
+export type EdgeRules = Record<string, Record<string, string[]>>;
+
 export interface User {
   id: string;
   username: string;

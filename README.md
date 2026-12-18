@@ -17,8 +17,9 @@ Every resource kind carries an `osi_layer` band: `infra`
 `L4` (load_balancer, firewall, port_listener) or `L7` (application,
 service, database, dns_record, certificate, api_endpoint). L5/L6
 concepts collapse into L7. The Topology page's **OSI layers** view
-stratifies the graph into those bands; custom kinds pick a layer at
-registration.
+stratifies the graph into those bands. The kind set is built-in and
+fixed; `GET /api/v1/edge-rules` describes which kinds each
+relationship kind may connect.
 
 ## Quick start (Docker Compose)
 

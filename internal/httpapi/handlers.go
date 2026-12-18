@@ -42,6 +42,7 @@ func (s *Server) listResources(w http.ResponseWriter, r *http.Request) {
 		Status:      r.URL.Query().Get("status"),
 		Owner:       r.URL.Query().Get("owner"),
 		Tag:         r.URL.Query().Get("tag"),
+		Layer:       r.URL.Query().Get("layer"),
 		Query:       r.URL.Query().Get("q"),
 		Cursor:      r.URL.Query().Get("cursor"),
 		Limit:       queryInt(r, "limit", 100),
@@ -310,26 +311,6 @@ func (s *Server) listResourceKinds(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"data": kinds})
 }
 
-type kindInput struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	OSILayer    string `json:"osi_layer"`
-}
-
-func (s *Server) createResourceKind(w http.ResponseWriter, r *http.Request) {
-	var in kindInput
-	if err := decodeJSON(w, r, &in); err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	k, err := s.svc.CreateResourceKind(r.Context(), Actor(r.Context()), in.Name, in.Description, in.OSILayer, RequestID(r.Context()))
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, 201, map[string]any{"data": k})
-}
-
 func (s *Server) listRelationshipKinds(w http.ResponseWriter, r *http.Request) {
 	kinds, err := s.svc.ListRelationshipKinds(r.Context(), Actor(r.Context()))
 	if err != nil {
@@ -339,18 +320,11 @@ func (s *Server) listRelationshipKinds(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"data": kinds})
 }
 
-func (s *Server) createRelationshipKind(w http.ResponseWriter, r *http.Request) {
-	var in kindInput
-	if err := decodeJSON(w, r, &in); err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	k, err := s.svc.CreateRelationshipKind(r.Context(), Actor(r.Context()), in.Name, in.Description, RequestID(r.Context()))
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, 201, map[string]any{"data": k})
+// edgeRules serves the static edge-constraint matrix: for each relationship
+// kind, which source kinds may point at which target kinds. Relationship
+// kinds absent from the matrix are unconstrained.
+func (s *Server) edgeRules(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"data": domain.EdgeRules})
 }
 
 // ---- import/export ----

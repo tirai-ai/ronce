@@ -476,6 +476,19 @@ func (s *Service) CreateRelationship(ctx context.Context, actor domain.Actor, re
 		if rel.SourceID == rel.TargetID && isBuiltinRelKind(rel.Kind) {
 			return domain.NewErr(422, "self_edge", "self-edges are not allowed for built-in types")
 		}
+		var srcKind, tgtKind string
+		if err := tx.QueryRowContext(ctx,
+			"SELECT kind FROM resources WHERE id=?", rel.SourceID).Scan(&srcKind); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx,
+			"SELECT kind FROM resources WHERE id=?", rel.TargetID).Scan(&tgtKind); err != nil {
+			return err
+		}
+		if !domain.EdgeAllowed(rel.Kind, srcKind, tgtKind) {
+			return domain.Errf(422, "invalid_edge",
+				"%q cannot %s %q", srcKind, rel.Kind, tgtKind)
+		}
 		// contains must stay acyclic.
 		if rel.Kind == domain.RelContains {
 			edges, err := sqlite.EdgesForKindsInTx(ctx, tx, domain.RelContains)
