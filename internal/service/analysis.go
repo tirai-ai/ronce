@@ -105,6 +105,8 @@ type NodeWithDepth struct {
 	Resource *domain.Resource `json:"resource"`
 	Depth    int              `json:"depth"`
 	Via      string           `json:"via"`
+	Impact   string           `json:"impact,omitempty"`
+	Reason   string           `json:"reason,omitempty"`
 }
 
 func (s *Service) resolveVisits(ctx context.Context, v []graph.Visit) []NodeWithDepth {
@@ -180,33 +182,52 @@ func (s *Service) BlastRadius(ctx context.Context, actor domain.Actor, id string
 	if _, err := s.db.GetResource(ctx, id); err != nil {
 		return nil, err
 	}
-	kinds := []string{domain.RelDependsOn, domain.RelHosts}
+	kinds := []string{domain.RelDependsOn, domain.RelHosts, domain.RelRoutesTo}
 	if includeContains {
 		kinds = append(kinds, domain.RelContains)
 	}
-	g, err := s.loadGraph(ctx, kinds...)
+	edges, err := s.db.LoadEdges(ctx, kinds...)
 	if err != nil {
 		return nil, err
 	}
-	depth = clampDepth(depth)
-	limit = clampLimit(limit)
-	res := g.BlastRadius(id, includeContains, depth, limit)
-	assumptions := []string{
-		"potential impact, not predicted outage: redundancy and failover are not modeled",
-		"traversed reverse depends_on and forward hosts edges only",
-		"connectivity, replication and backup edges do not propagate impact",
+	input := make([]graph.ImpactEdge, 0, len(edges))
+	for _, e := range edges {
+		input = append(input, graph.ImpactEdge{
+			Edge:       graph.Edge{Source: e.SourceID, Target: e.TargetID, Kind: e.Kind},
+			Properties: e.Properties,
+		})
 	}
+	depth, limit = clampDepth(depth), clampLimit(limit)
+	res := graph.SimulateImpact(input, id, includeContains, depth, limit)
+	nodes := make([]NodeWithDepth, 0, len(res.Nodes))
+	for _, visit := range res.Nodes {
+		resource, err := s.db.GetResource(ctx, visit.ID)
+		if err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, NodeWithDepth{
+			Resource: resource, Depth: visit.Depth, Via: visit.Via,
+			Impact: visit.Impact, Reason: visit.Reason,
+		})
+	}
+	assumptions := []string{
+		"simulation assumes the selected resource fails and other resources start available; live health is unknown",
+		"ungrouped depends_on and hosts relationships are required; routes_to without an availability policy yields unknown impact",
+		"availability groups use documented minimum member counts and primary/standby roles; standby promotion is conditional",
+		"connectivity, replication and backup relationships supply context; recovery time, capacity and replication lag are not simulated",
+		"all reachable failure effects are evaluated; depth and limit constrain displayed results",
+	}
+	directions := []string{domain.RelDependsOn + " (reverse)", domain.RelHosts + " (forward)", domain.RelRoutesTo + " (reverse)"}
 	if includeContains {
 		assumptions = append(assumptions, "forward contains included for site/provider outage scenario")
+		directions = append(directions, domain.RelContains+" (forward)")
 	}
 	if res.Truncated {
-		assumptions = append(assumptions, "result truncated at limit; incomplete set of impacted resources")
+		assumptions = append(assumptions, "additional impacted resources are outside the displayed depth or result limit")
 	}
 	return &AnalysisResult{
-		Root: id, Nodes: s.resolveVisits(ctx, res.Nodes),
-		Truncated: res.Truncated, Depth: depth,
-		Kinds:       []string{domain.RelDependsOn + " (reverse)", domain.RelHosts + " (forward)"},
-		Assumptions: assumptions,
+		Root: id, Nodes: nodes, Truncated: res.Truncated, Depth: depth,
+		Kinds: directions, Assumptions: assumptions,
 	}, nil
 }
 

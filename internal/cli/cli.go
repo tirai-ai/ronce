@@ -367,7 +367,7 @@ func impactCmd() *cobra.Command {
 				byDepth := map[int][]string{}
 				maxD := 0
 				for _, n := range res.Nodes {
-					byDepth[n.Depth] = append(byDepth[n.Depth], fmt.Sprintf("  %s (%s) via %s", n.Resource.Name, n.Resource.Kind, n.Via))
+					byDepth[n.Depth] = append(byDepth[n.Depth], fmt.Sprintf("  %s (%s) [%s] via %s — %s", n.Resource.Name, n.Resource.Kind, n.Impact, n.Via, n.Reason))
 				}
 				depths := []int{}
 				for d := range byDepth {
@@ -392,7 +392,7 @@ func impactCmd() *cobra.Command {
 			return print(cmd, res)
 		},
 	}
-	cmd.Flags().Int("depth", 5, "BFS depth")
+	cmd.Flags().Int("depth", 5, "maximum displayed impact depth")
 	cmd.Flags().Int("limit", 1000, "max results")
 	cmd.Flags().Bool("include-contains", false, "include forward contains edges (site/provider outage)")
 	return cmd

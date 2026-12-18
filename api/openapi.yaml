@@ -534,12 +534,13 @@ paths:
   /resources/{id}/blast-radius:
     get:
       tags: [analysis]
-      summary: Potential impact (reverse depends_on + forward hosts)
+      summary: Availability-aware failure simulation
       description: |
-        Potential impact, not predicted outage — redundancy and failover
-        are not modeled. `connects_to`, `replicates_to`, `routes_to` and
-        `backs_up_to` never propagate. `include_contains=true` adds reverse
-        contains traversal for site/provider outage scenarios.
+        Simulates failure using required dependencies, documented availability groups,
+        quorum and conditional standby promotion. Reverse routes_to without a policy
+        produces unknown impact. Forward contains is optional for shared failure domains.
+        Depth and limit constrain displayed results. Live health is assumed available
+        before the scenario; connectivity, replication and backup edges supply context.
       operationId: blastRadius
       parameters:
         - { $ref: "#/components/parameters/Id" }
@@ -949,7 +950,18 @@ components:
         source_id: { type: string, format: uuid }
         target_id: { type: string, format: uuid }
         kind: { type: string }
-        properties: { type: object, additionalProperties: true }
+        properties:
+          type: object
+          additionalProperties: true
+          properties:
+            availability:
+              type: object
+              description: Group alternative edges by consumer and relationship kind. A primary/standby group requires exactly one primary and min_available 1.
+              required: [group, min_available]
+              properties:
+                group: { type: string, minLength: 1 }
+                min_available: { type: integer, minimum: 1 }
+                role: { type: string, enum: [primary, standby] }
 
     RelationshipResponse:
       type: object
@@ -985,7 +997,9 @@ components:
       properties:
         resource: { $ref: "#/components/schemas/Resource" }
         depth: { type: integer }
-        via: { type: string, description: Edge kind that reached this node }
+        via: { type: string, description: Edge kind contributing to the result }
+        impact: { type: string, enum: [unavailable, degraded, failover_required, unknown], description: Simulated impact (blast radius only) }
+        reason: { type: string, description: Explanation of simulated impact }
 
     AnalysisResult:
       type: object

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { AlertTriangle, Network, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AddRelationshipDialog } from "@/components/add-relationship-dialog";
+import { RelationshipPropertiesEditor } from "@/components/relationship-properties-editor";
 import { KindBadge, StatusBadge } from "@/components/badges";
 import { TagsEditor } from "@/components/tags-editor";
 import { PropertiesEditor, pairsToProps, propsToPairs } from "@/components/properties-editor";
@@ -384,6 +385,7 @@ function RelRow({
     onSuccess: () => {
       toast.success("relationship deleted");
       qc.invalidateQueries({ queryKey: ["neighbors", selfId] });
+      qc.invalidateQueries({ queryKey: ["blast-radius"] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "delete failed"),
   });
@@ -424,6 +426,7 @@ function RelRow({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <span className="font-mono text-xs text-muted-foreground">{rel.source}</span>
+        {canWrite && <EditRelationshipDialog rel={rel} />}
         {canWrite && (
           <Button
             variant="ghost"
@@ -437,6 +440,56 @@ function RelRow({
         )}
       </div>
     </div>
+  );
+}
+
+function EditRelationshipDialog({ rel }: { rel: Relationship }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [properties, setProperties] = useState(() => propsToPairs(rel.properties ?? undefined));
+  const save = useMutation({
+    mutationFn: () =>
+      api.patch(`/relationships/${rel.id}`, { properties: pairsToProps(properties) }, rel.version),
+    onSuccess: () => {
+      toast.success("relationship updated");
+      qc.invalidateQueries({ queryKey: ["neighbors"] });
+      qc.invalidateQueries({ queryKey: ["blast-radius"] });
+      qc.invalidateQueries({ queryKey: ["topology"] });
+      setOpen(false);
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.body.message : "update failed"),
+  });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (value) setProperties(propsToPairs(rel.properties ?? undefined));
+        setOpen(value);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-6" aria-label="Edit relationship">
+          <Pencil className="size-3.5 text-muted-foreground" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit {rel.kind} relationship</DialogTitle>
+          <DialogDescription>
+            Configure documented availability and other relationship properties.
+          </DialogDescription>
+        </DialogHeader>
+        <RelationshipPropertiesEditor kind={rel.kind} pairs={properties} onChange={setProperties} />
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

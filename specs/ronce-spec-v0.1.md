@@ -113,11 +113,12 @@ Render directed nodes and labeled edges, with zoom, pan, fit, search, expand nei
 
 ### Analysis
 - Upstream dependencies and downstream dependents.
-- Blast radius from a selected resource: traverse reverse `depends_on` and forward `hosts`; allow forward `contains` only when explicitly requested for a site/provider outage scenario.
-- Track visited nodes, limit depth and result size, and expose traversal assumptions.
+- Blast radius simulates failure through reverse `depends_on`, reverse `routes_to` and forward `hosts`; optional forward `contains` models site/provider failure.
+- Evaluate availability to a fixed point (including cycles); depth and result size constrain the displayed impact. Expose impact reasons and assumptions.
 - Connectivity, replication and backup edges do not automatically imply outage propagation.
 - Report missing owner, missing backup documentation, unknown status and stale verification. Missing documentation is not proof of missing operational backup.
-- Return potential impact, not predicted outage; redundancy and failover are not modeled sufficiently for certainty in MVP.
+- Relationship properties support `availability: {"group":"backend","min_available":1}` on every edge of a redundancy group. Groups are scoped by consumer and relationship kind. For hosts, the hosted resource is the consumer; for depends_on and routes_to, the source is the consumer. Set min_available to N for quorum, or add role primary/standby with min_available 1 for conditional failover (exactly one primary). Ungrouped dependencies and hosting are required; ungrouped routing impact is unknown.
+- Simulated statuses are unavailable, degraded (enough members remain), failover_required (standby promotion needed), and unknown (conditional availability or incomplete policy). Operational resources are omitted. The selected root starts failed and other resources start available. Live capacity, health, network paths, replication lag and recovery times are outside the simulator.
 
 ### Audit
 Record actor ID/type, action, entity ID, request ID, timestamp, and redacted before/after values in the same transaction as mutation. Audit records are append-only through application interfaces, not tamper-proof against host administrators.
@@ -346,7 +347,7 @@ No discovery milestone is included. Future collectors should submit observations
 
 **Open questions:** actual asset count and relationship density; whether separate teams need resource-level access restrictions; audit retention and backup RPO/RTO; custom kind schema validation depth; project name and trademark availability. Confirm these before production rollout. The proposed architecture has not been benchmarked against actual Trustmedis infrastructure.
 
-**Future extensions:** cloud/host collectors, observation reconciliation, infrastructure-as-code imports, OIDC, advanced graph algorithms, redundancy-aware impact analysis. These are not MVP commitments.
+**Future extensions:** cloud/host collectors, observation reconciliation, infrastructure-as-code imports, OIDC, advanced graph algorithms, capacity-aware and time-based impact analysis. These are not MVP commitments.
 
 ## 16. Revision history
 

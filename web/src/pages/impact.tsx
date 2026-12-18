@@ -44,7 +44,11 @@ export function ImpactPage() {
     (all ?? []).find((r) => r.id === selectedId) ??
     (preselect?.id === selectedId ? preselect : null);
 
-  const { data: impact, isFetching } = useQuery({
+  const {
+    data: impact,
+    isFetching,
+    isError,
+  } = useQuery({
     queryKey: ["blast-radius", selected?.id, depth, includeContains],
     queryFn: async () =>
       (
@@ -67,7 +71,8 @@ export function ImpactPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Impact analysis</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Potential blast radius across dependency edges — redundancy and failover are not modeled.
+          Simulate a resource failure using documented dependencies, availability groups and
+          failover policies.
         </p>
       </div>
 
@@ -119,6 +124,12 @@ export function ImpactPage() {
         <p className="text-sm text-muted-foreground">Computing blast radius…</p>
       )}
 
+      {selected && isError && (
+        <p role="alert" className="text-sm text-red-400">
+          Failed to simulate impact. Try again after refreshing the graph.
+        </p>
+      )}
+
       {selected && impact && (
         <>
           {/* Blast radius summary banner */}
@@ -160,13 +171,13 @@ export function ImpactPage() {
           {/* Tiered depth tree */}
           <div className="space-y-3">
             <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">
-              <span>Propagation tiers</span>
+              <span>Simulated impact</span>
               <span className="h-px flex-1 bg-border" />
             </div>
             {(impact.nodes ?? []).map((n) => (
               <div
                 key={n.resource.id}
-                className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4"
                 style={{ marginLeft: `${Math.min(Math.max(n.depth - 1, 0), 5) * 24}px` }}
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -190,16 +201,32 @@ export function ImpactPage() {
                   </Link>
                   <StatusBadge status={n.resource.status} />
                 </div>
+                {n.impact && (
+                  <span
+                    className={cn(
+                      "rounded-md px-2 py-1 text-xs font-medium",
+                      {
+                        unavailable: "bg-red-500/15 text-red-400",
+                        degraded: "bg-amber-500/15 text-amber-400",
+                        failover_required: "bg-blue-500/15 text-blue-400",
+                        unknown: "bg-zinc-500/15 text-zinc-400",
+                      }[n.impact],
+                    )}
+                  >
+                    {n.impact.replaceAll("_", " ")}
+                  </span>
+                )}
                 {n.via && (
                   <span className="shrink-0 font-mono text-xs text-muted-foreground">
                     via <span className="text-indigo-400">{n.via}</span>
                   </span>
                 )}
+                {n.reason && <p className="basis-full text-xs text-muted-foreground">{n.reason}</p>}
               </div>
             ))}
             {(impact.nodes ?? []).length === 0 && (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                Nothing depends on {selected.name} — safe to change or retire.
+                No modeled impact was found for {selected.name} in this scenario.
               </p>
             )}
           </div>

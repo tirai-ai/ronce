@@ -152,6 +152,8 @@ export interface NodeWithDepth {
   resource: Resource;
   depth: number;
   via: string;
+  impact?: "unavailable" | "degraded" | "failover_required" | "unknown";
+  reason?: string;
 }
 
 export interface AnalysisResult {

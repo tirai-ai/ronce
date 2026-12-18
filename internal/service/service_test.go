@@ -331,6 +331,29 @@ func TestBlastRadiusSemantics(t *testing.T) {
 	}
 }
 
+func TestBlastRadiusAvailabilityProperties(t *testing.T) {
+	svc := newTestSvc(t)
+	ctx := context.Background()
+	a := mustCreate(t, svc, admin, resInput("server", "a"))
+	b := mustCreate(t, svc, admin, resInput("server", "b"))
+	lb := mustCreate(t, svc, admin, resInput("load_balancer", "lb"))
+	properties := json.RawMessage(`{"availability":{"group":"backend","min_available":1}}`)
+	for _, backend := range []*domain.Resource{a, b} {
+		if _, err := svc.CreateRelationship(ctx, admin, "r", service.RelationshipInput{
+			SourceID: strp(lb.ID), TargetID: strp(backend.ID), Kind: strp(domain.RelRoutesTo), Properties: &properties,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := svc.BlastRadius(ctx, admin, a.ID, false, 5, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Nodes) != 1 || res.Nodes[0].Resource.ID != lb.ID || res.Nodes[0].Impact != "degraded" {
+		t.Fatalf("expected degraded load balancer, got %+v", res.Nodes)
+	}
+}
+
 // ---- import/export ----
 
 func TestImportExportRoundTrip(t *testing.T) {

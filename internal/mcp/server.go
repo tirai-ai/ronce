@@ -140,8 +140,8 @@ type traverseIn struct {
 type blastIn struct {
 	ID              string `json:"id" jsonschema:"resource whose failure is analyzed"`
 	IncludeContains bool   `json:"include_contains,omitempty" jsonschema:"include forward contains edges for site/provider outage"`
-	Depth           int    `json:"depth,omitempty"`
-	Limit           int    `json:"limit,omitempty"`
+	Depth           int    `json:"depth,omitempty" jsonschema:"maximum displayed impact depth; simulation evaluates all reachable effects"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"maximum displayed impacted resources"`
 }
 
 type createResourceIn struct {
@@ -173,13 +173,13 @@ type linkIn struct {
 	SourceID   string         `json:"source_id"`
 	TargetID   string         `json:"target_id"`
 	Kind       string         `json:"kind" jsonschema:"registered relationship kind"`
-	Properties map[string]any `json:"properties,omitempty"`
+	Properties map[string]any `json:"properties,omitempty" jsonschema:"optional availability object with group, min_available and primary/standby role; use the same group and minimum on alternative edges of the same consumer and kind"`
 }
 
 type updateRelIn struct {
 	ID              string         `json:"id"`
 	ExpectedVersion int            `json:"expected_version"`
-	Properties      map[string]any `json:"properties,omitempty"`
+	Properties      map[string]any `json:"properties,omitempty" jsonschema:"optional availability object with group, min_available and primary/standby role; use the same group and minimum on alternative edges of the same consumer and kind"`
 }
 
 type unlinkIn struct {
@@ -316,7 +316,7 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name: "get_blast_radius", Annotations: readOnly,
-		Description: "Potential impact if the resource fails: reverse depends_on plus forward hosts. Reports potential impact, not predicted outage; assumptions are always included.",
+		Description: "Simulate resource failure with availability groups, quorum and conditional failover. Returns unavailable, degraded, failover_required or unknown impact with reasons and assumptions.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in blastIn) (*sdkmcp.CallToolResult, any, error) {
 		actor, err := actorFrom(req)
 		if err != nil {
@@ -383,7 +383,7 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name: "link_resources", Annotations: writing,
-		Description: "Create a typed edge between two resources (contains, hosts, depends_on, connects_to, backs_up_to, replicates_to, routes_to or a custom kind).",
+		Description: "Create a typed edge between resources. Configure redundancy on depends_on, hosts or routes_to using properties.availability with group and min_available. For failover add role primary or standby with min_available=1.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in linkIn) (*sdkmcp.CallToolResult, any, error) {
 		actor, err := actorFrom(req)
 		if err != nil {
@@ -406,7 +406,7 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name: "update_relationship", Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: true, DestructiveHint: boolp(false), OpenWorldHint: boolp(false)},
-		Description: "Patch edge properties with expected_version.",
+		Description: "Replace edge properties with expected_version. Preserve unrelated properties when configuring properties.availability; use group, min_available and optional primary/standby role.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateRelIn) (*sdkmcp.CallToolResult, any, error) {
 		actor, err := actorFrom(req)
 		if err != nil {

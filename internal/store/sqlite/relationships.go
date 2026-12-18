@@ -189,14 +189,15 @@ func SoftDeleteRelationshipInTx(ctx context.Context, tx *sql.Tx, id string) erro
 
 // Edge is a minimal graph edge for traversal.
 type Edge struct {
-	SourceID string
-	TargetID string
-	Kind     string
+	SourceID   string
+	TargetID   string
+	Kind       string
+	Properties json.RawMessage
 }
 
 // LoadEdges returns all active edges, optionally restricted to kinds.
 func (db *DB) LoadEdges(ctx context.Context, kinds ...string) ([]Edge, error) {
-	q := `SELECT source_id, target_id, kind FROM relationships WHERE deleted_at IS NULL`
+	q := `SELECT source_id, target_id, kind, properties FROM relationships WHERE deleted_at IS NULL`
 	var args []any
 	if len(kinds) > 0 {
 		ph := strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",")
@@ -213,9 +214,11 @@ func (db *DB) LoadEdges(ctx context.Context, kinds ...string) ([]Edge, error) {
 	var edges []Edge
 	for rows.Next() {
 		var e Edge
-		if err := rows.Scan(&e.SourceID, &e.TargetID, &e.Kind); err != nil {
+		var props string
+		if err := rows.Scan(&e.SourceID, &e.TargetID, &e.Kind, &props); err != nil {
 			return nil, err
 		}
+		e.Properties = json.RawMessage(props)
 		edges = append(edges, e)
 	}
 	return edges, rows.Err()

@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpDown, ChevronDown, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge } from "@/components/badges";
-import { PropertiesEditor, pairsToProps, type PropPair } from "@/components/properties-editor";
+import { pairsToProps, type PropPair } from "@/components/properties-editor";
 import { Button } from "@/components/ui/button";
+import { RelationshipPropertiesEditor } from "@/components/relationship-properties-editor";
 import {
   Dialog,
   DialogContent,
@@ -102,6 +103,7 @@ export function AddRelationshipDialog({
     onSuccess: () => {
       toast.success("relationship created");
       qc.invalidateQueries({ queryKey: ["neighbors"] });
+      qc.invalidateQueries({ queryKey: ["blast-radius"] });
       qc.invalidateQueries({ queryKey: ["topology"] });
       qc.invalidateQueries({ queryKey: ["gaps"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -251,7 +253,7 @@ export function AddRelationshipDialog({
 
           <div className="space-y-1.5">
             <Label>Properties (optional)</Label>
-            <PropertiesEditor pairs={properties} onChange={setProperties} />
+            <RelationshipPropertiesEditor kind={kind} pairs={properties} onChange={setProperties} />
           </div>
         </div>
         <DialogFooter>

@@ -135,6 +135,11 @@ func (s *Service) validateImport(ctx context.Context, doc *GraphDocument) *Impor
 	}
 	for i, e := range doc.Relationships {
 		label := fmt.Sprintf("relationships[%d]", i)
+		if len(e.Properties) > 0 {
+			if err := validRelationshipProperties(e.Properties); err != nil {
+				rep.Errors = append(rep.Errors, label+": "+err.Error())
+			}
+		}
 		if !ids[e.SourceID] {
 			rep.Errors = append(rep.Errors, label+": source_id not in document")
 		}

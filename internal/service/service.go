@@ -436,6 +436,16 @@ func (s *Service) requireRead(actor domain.Actor) error {
 
 // ---- Relationships ----
 
+func validRelationshipProperties(raw json.RawMessage) error {
+	if err := validProperties(raw); err != nil {
+		return err
+	}
+	if _, err := graph.ParseAvailability(raw); err != nil {
+		return domain.Errf(422, "invalid_availability", "%s", err)
+	}
+	return nil
+}
+
 func (s *Service) CreateRelationship(ctx context.Context, actor domain.Actor, requestID string, in RelationshipInput) (*domain.Relationship, error) {
 	if !actor.CanMutate() {
 		return nil, domain.NewErr(403, "forbidden", "write scope or editor role required")
@@ -450,7 +460,7 @@ func (s *Service) CreateRelationship(ctx context.Context, actor domain.Actor, re
 			"relationship kind %q is not registered", *in.Kind)
 	}
 	if in.Properties != nil {
-		if err := validProperties(*in.Properties); err != nil {
+		if err := validRelationshipProperties(*in.Properties); err != nil {
 			return nil, err
 		}
 	}
@@ -527,7 +537,7 @@ func (s *Service) UpdateRelationship(ctx context.Context, actor domain.Actor, re
 		return nil, domain.NewErr(400, "if_match_required", "If-Match version is required")
 	}
 	if in.Properties != nil {
-		if err := validProperties(*in.Properties); err != nil {
+		if err := validRelationshipProperties(*in.Properties); err != nil {
 			return nil, err
 		}
 	}

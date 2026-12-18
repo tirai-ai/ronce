@@ -21,6 +21,7 @@ import {
   type EdgeProps,
   type Node,
   type NodeProps,
+  type OnConnectEnd,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
@@ -112,13 +113,13 @@ function ResourceNode({ data, selected, isConnectable }: NodeProps<RNode>) {
         type="target"
         position={Position.Left}
         isConnectable={isConnectable}
-        className="!bg-muted-foreground"
+        className="!size-3 !border-2 !border-card !bg-indigo-500 transition-colors hover:!bg-indigo-300"
       />
       <Handle
         type="source"
         position={Position.Right}
         isConnectable={isConnectable}
-        className="!bg-muted-foreground"
+        className="!size-3 !border-2 !border-card !bg-indigo-500 transition-colors hover:!bg-indigo-300"
       />
       <div className="flex items-center justify-between">
         <span className="truncate text-sm font-semibold">{data.label}</span>
@@ -563,6 +564,28 @@ function FlowCanvas({
     [canWrite, topology.nodes],
   );
 
+  const onConnectEnd: OnConnectEnd = useCallback(
+    (event, connection) => {
+      if (!canWrite || connection.isValid || !connection.fromHandle) return;
+      const point = "changedTouches" in event ? event.changedTouches[0] : event;
+      if (!point) return;
+      const targetId = document
+        .elementFromPoint(point.clientX, point.clientY)
+        ?.closest(".react-flow__node-resource")
+        ?.getAttribute("data-id");
+      if (!targetId) return;
+      const fromId = connection.fromHandle.nodeId;
+      const outgoing = connection.fromHandle.type === "source";
+      onConnect({
+        source: outgoing ? fromId : targetId,
+        target: outgoing ? targetId : fromId,
+        sourceHandle: null,
+        targetHandle: null,
+      });
+    },
+    [canWrite, onConnect],
+  );
+
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
@@ -721,6 +744,7 @@ function FlowCanvas({
         nodesConnectable={canWrite}
         isValidConnection={(connection) => connection.source !== connection.target}
         onConnect={onConnect}
+        onConnectEnd={onConnectEnd}
         onNodeClick={onNodeClick}
         onPaneClick={() => onSelectNode(null)}
         fitView
