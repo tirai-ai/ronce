@@ -1,19 +1,9 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import {
-  Boxes,
-  GitBranch,
-  LayoutDashboard,
-  LogOut,
-  Moon,
-  Network,
-  Search,
-  Settings,
-  Sun,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { GitBranch, LogOut, Moon, Search, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
+import { CommandPalette } from "@/components/command-palette";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,16 +14,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api";
 import { useLogout, useMe } from "@/lib/auth";
+import { NAV } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import type { Dashboard } from "@/lib/types";
-
-const NAV: { to: string; label: string; icon: LucideIcon; exact?: boolean }[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { to: "/inventory", label: "Inventory", icon: Boxes },
-  { to: "/topology", label: "Topology", icon: Network },
-  { to: "/impact", label: "Impact", icon: Zap },
-  { to: "/settings", label: "Settings", icon: Settings },
-];
 
 function LogoMark() {
   return (
@@ -49,6 +32,18 @@ export function AppShell() {
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const { data: dash } = useQuery({
     queryKey: ["dashboard"],
@@ -62,7 +57,7 @@ export function AppShell() {
       : pathname.startsWith(to) || (to === "/inventory" && pathname.startsWith("/resources"));
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground md:flex-row">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground md:flex-row">
       {/* Mobile top bar */}
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-sidebar px-4 md:hidden">
         <Link to="/" className="flex items-center gap-2">
@@ -89,6 +84,15 @@ export function AppShell() {
           variant="ghost"
           size="icon"
           className="size-8 shrink-0"
+          aria-label="Search"
+          onClick={() => setCmdOpen(true)}
+        >
+          <Search className="size-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 shrink-0"
           aria-label="Toggle theme"
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
         >
@@ -109,19 +113,19 @@ export function AppShell() {
         </div>
 
         <div className="px-3 pt-3">
-          <Link
-            to="/inventory"
-            className="flex items-center justify-between rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-ring/40"
+          <button
+            onClick={() => setCmdOpen(true)}
+            className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-ring/40"
           >
             <span className="flex items-center gap-2">
               <Search className="size-3.5" />
               Quick jump...
             </span>
             <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">⌘K</kbd>
-          </Link>
+          </button>
         </div>
 
-        <nav className="flex-1 space-y-0.5 p-3">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto p-3">
           {NAV.map((n) => {
             const active = isActive(n.to, n.exact);
             return (
@@ -189,6 +193,8 @@ export function AppShell() {
       <main className="min-w-0 flex-1 overflow-auto">
         <Outlet />
       </main>
+
+      <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
     </div>
   );
 }

@@ -590,6 +590,16 @@ func TestResourceTagsAndSearch(t *testing.T) {
 	if len(page.Data) != 1 {
 		t.Fatalf("FTS search got %d hits, want 1", len(page.Data))
 	}
+	page, err = svc.ListResources(ctx, admin, sqlite.ResourceFilter{Query: "gitlab-01"})
+	if err != nil {
+		t.Fatalf("exact hyphenated name should not error: %v", err)
+	}
+	if len(page.Data) != 1 {
+		t.Fatalf("FTS search for exact hyphenated name got %d hits, want 1", len(page.Data))
+	}
+	if _, err = svc.ListResources(ctx, admin, sqlite.ResourceFilter{Query: `"(((OR"`}); err != nil {
+		t.Fatalf("FTS-syntax garbage should not error: %v", err)
+	}
 	page, _ = svc.ListResources(ctx, admin, sqlite.ResourceFilter{Tag: "critical"})
 	if len(page.Data) != 1 {
 		t.Fatal("tag filter failed")

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Background,
   BackgroundVariant,
@@ -18,29 +18,32 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
+import { ChevronDown, ChevronUp, Layers } from "lucide-react";
 import { KindBadge, StatusBadge } from "@/components/badges";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, qs } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { Kind, OSILayer, Page, Resource, TopologyResult } from "@/lib/types";
+import {
+  OSI_LAYERS,
+  type Kind,
+  type OSILayer,
+  type Page,
+  type Resource,
+  type TopologyResult,
+} from "@/lib/types";
 
 type RNode = Node<{
   label: string;
   kind: string;
   status: string;
   meta: string;
+  tone?: string;
 }>;
 
-type LNode = Node<{ label: string }>;
+type GNode = Node<{ label: string; count: number; layer: OSILayer; drilled: boolean }>;
 
 const statusDot: Record<string, string> = {
   active: "bg-emerald-500",
@@ -54,6 +57,7 @@ function ResourceNode({ data, selected }: NodeProps<RNode>) {
     <div
       className={cn(
         "w-48 rounded-xl border bg-card p-3 text-left shadow-md transition",
+        data.tone && cn("border-l-4", data.tone),
         selected
           ? "border-indigo-500 shadow-lg ring-4 ring-indigo-500/15"
           : "border-border hover:border-indigo-500/60",
@@ -77,18 +81,80 @@ function ResourceNode({ data, selected }: NodeProps<RNode>) {
   );
 }
 
-function LayerLabelNode({ data }: NodeProps<LNode>) {
+const layerTone: Record<OSILayer, { card: string; text: string; dot: string; stripe: string }> = {
+  L7: {
+    card: "border-indigo-500/50 bg-indigo-500/[0.07]",
+    text: "text-indigo-400",
+    dot: "bg-indigo-500",
+    stripe: "border-l-indigo-500",
+  },
+  L4: {
+    card: "border-cyan-500/50 bg-cyan-500/[0.07]",
+    text: "text-cyan-400",
+    dot: "bg-cyan-500",
+    stripe: "border-l-cyan-500",
+  },
+  L3: {
+    card: "border-emerald-500/50 bg-emerald-500/[0.07]",
+    text: "text-emerald-400",
+    dot: "bg-emerald-500",
+    stripe: "border-l-emerald-500",
+  },
+  infra: {
+    card: "border-amber-500/50 bg-amber-500/[0.07]",
+    text: "text-amber-400",
+    dot: "bg-amber-500",
+    stripe: "border-l-amber-500",
+  },
+};
+
+// LayerGroupNode renders a tinted card behind each OSI band; children
+// carry parentId + extent:"parent" so they stay contained.
+function LayerGroupNode({ data }: NodeProps<GNode>) {
+  const tone = layerTone[data.layer];
   return (
-    <div className="w-44 px-2 py-1 font-mono text-xs uppercase tracking-widest text-muted-foreground">
-      {data.label}
+    <div
+      className={cn(
+        "h-full w-full cursor-pointer rounded-2xl border-2 px-3 py-2.5",
+        tone.card,
+        data.drilled ? "border-solid" : "border-dashed hover:border-solid",
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <span className={cn("size-2 rounded-full", tone.dot)} />
+        <span
+          className={cn("font-mono text-[10px] font-medium uppercase tracking-widest", tone.text)}
+        >
+          {data.label}
+        </span>
+        <span className="ml-auto font-mono text-[10px] text-muted-foreground">{data.count}</span>
+      </div>
     </div>
   );
 }
 
-const nodeTypes = { resource: ResourceNode, layer: LayerLabelNode };
+const nodeTypes = { resource: ResourceNode, layerGroup: LayerGroupNode };
 const elk = new ELK();
 
-async function layout(nodes: RNode[], edges: Edge[]): Promise<{ nodes: Node[]; edges: Edge[] }> {
+// layout runs ELK's layered algorithm with one compound container per
+// OSI band (INCLUDE_CHILDREN keeps cross-band edges routable). Child
+// positions come back parent-relative — mapped straight onto React
+// Flow's parentId/extent:"parent" model.
+async function layout(
+  nodes: RNode[],
+  edges: Edge[],
+  kindLayer: Map<string, OSILayer>,
+): Promise<{ nodes: Node[]; edges: Edge[] }> {
+  const bandOf = (n: RNode) => kindLayer.get(n.data.kind) ?? "infra";
+  const byLayer = new Map<OSILayer, RNode[]>();
+  for (const n of nodes) {
+    const l = bandOf(n);
+    const list = byLayer.get(l) ?? [];
+    list.push(n);
+    byLayer.set(l, list);
+  }
+
+  const PAD = "[top=48,left=20,bottom=20,right=20]";
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
@@ -96,19 +162,42 @@ async function layout(nodes: RNode[], edges: Edge[]): Promise<{ nodes: Node[]; e
       "elk.direction": "RIGHT",
       "elk.layered.spacing.nodeNodeBetweenLayers": "80",
       "elk.spacing.nodeNode": "40",
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
     },
-    children: nodes.map((n) => ({ id: n.id, width: 192, height: 64 })),
+    children: LAYER_ORDER.filter((l) => byLayer.has(l)).map((l) => ({
+      id: `band-${l}`,
+      layoutOptions: { "elk.padding": PAD },
+      children: (byLayer.get(l) ?? []).map((n) => ({ id: n.id, width: 192, height: 64 })),
+    })),
     edges: edges.map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
   };
   const result = await elk.layout(graph);
-  const pos = new Map((result.children ?? []).map((c) => [c.id, c]));
-  return {
-    nodes: nodes.map((n) => ({
-      ...n,
-      position: { x: pos.get(n.id)?.x ?? 0, y: pos.get(n.id)?.y ?? 0 },
-    })),
-    edges,
-  };
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out: Node[] = [];
+  for (const g of result.children ?? []) {
+    const layer = g.id.replace("band-", "") as OSILayer;
+    const items = g.children ?? [];
+    out.push({
+      id: g.id,
+      type: "layerGroup",
+      position: { x: g.x ?? 0, y: g.y ?? 0 },
+      data: { label: LAYER_TITLES[layer] ?? layer, count: items.length, layer, drilled: false },
+      style: { width: g.width ?? 0, height: g.height ?? 0 },
+      draggable: false,
+      selectable: false,
+    });
+    for (const c of items) {
+      const n = byId.get(c.id);
+      if (!n) continue;
+      n.parentId = g.id;
+      n.extent = "parent";
+      n.data.tone = layerTone[layer].stripe;
+      n.position = { x: c.x ?? 0, y: c.y ?? 0 };
+      out.push(n);
+    }
+  }
+  return { nodes: out, edges };
 }
 
 const LAYER_ORDER: OSILayer[] = ["L7", "L4", "L3", "infra"];
@@ -119,46 +208,74 @@ const LAYER_TITLES: Record<OSILayer, string> = {
   infra: "infra · physical/org",
 };
 
-// layerLayout stacks nodes into OSI bands (L7 top → infra bottom) in a
-// deterministic name-sorted grid — edges still render across bands.
+// layerLayout groups nodes into per-layer parent cards (L7 top → infra
+// bottom) in a deterministic name-sorted grid — edges still render
+// across cards. All cards share the widest band's width so they align.
+// `drill` focuses a single band with a wider grid.
 function layerLayout(
   nodes: RNode[],
   edges: Edge[],
   kindLayer: Map<string, OSILayer>,
   visible: Set<OSILayer>,
+  drill: OSILayer | null,
 ): { nodes: Node[]; edges: Edge[] } {
   const bandOf = (n: RNode) => kindLayer.get(n.data.kind) ?? "infra";
   const kept = nodes.filter((n) => visible.has(bandOf(n)));
   const keptIds = new Set(kept.map((n) => n.id));
-  const out: Node[] = [];
+
   const W = 192,
     H = 64,
-    GAP_X = 40,
-    GAP_Y = 36,
-    COLS = 5,
-    LABEL_W = 200;
+    GAP_X = 32,
+    GAP_Y = 28,
+    COLS = drill ? 6 : 4,
+    PAD_X = 20,
+    PAD_TOP = 44,
+    PAD_B = 20,
+    BAND_GAP = 28;
+
+  const bands = LAYER_ORDER.filter((l) => visible.has(l) && (!drill || l === drill))
+    .map((layer) => ({
+      layer,
+      items: kept
+        .filter((n) => bandOf(n) === layer)
+        .toSorted((a, b) => a.data.label.localeCompare(b.data.label)),
+    }))
+    .filter((b) => b.items.length > 0 || b.layer === drill);
+
+  const innerW = Math.max(
+    ...bands.map((b) => {
+      const cols = Math.min(b.items.length, COLS);
+      return cols * W + (cols - 1) * GAP_X;
+    }),
+    W,
+  );
+
+  const out: Node[] = [];
   let y = 0;
-  for (const layer of LAYER_ORDER) {
-    if (!visible.has(layer)) continue;
-    const band = kept
-      .filter((n) => bandOf(n) === layer)
-      .toSorted((a, b) => a.data.label.localeCompare(b.data.label));
-    if (band.length === 0) continue;
+  for (const { layer, items } of bands) {
+    const rows = Math.ceil(items.length / COLS);
+    const gh = PAD_TOP + rows * H + (rows - 1) * GAP_Y + PAD_B;
+    const gid = `band-${layer}`;
     out.push({
-      id: `band-${layer}`,
-      type: "layer",
-      position: { x: 8, y: y + 24 },
-      data: { label: LAYER_TITLES[layer] },
+      id: gid,
+      type: "layerGroup",
+      position: { x: 0, y },
+      data: { label: LAYER_TITLES[layer], count: items.length, layer, drilled: drill === layer },
+      style: { width: PAD_X * 2 + innerW, height: gh },
       draggable: false,
       selectable: false,
-    } as Node);
-    band.forEach((n, i) => {
-      const col = i % COLS;
-      const row = Math.floor(i / COLS);
-      n.position = { x: LABEL_W + col * (W + GAP_X), y: y + row * (H + GAP_Y) };
+    });
+    items.forEach((n, i) => {
+      n.parentId = gid;
+      n.extent = "parent";
+      n.data.tone = layerTone[layer].stripe;
+      n.position = {
+        x: PAD_X + (i % COLS) * (W + GAP_X),
+        y: PAD_TOP + Math.floor(i / COLS) * (H + GAP_Y),
+      };
       out.push(n);
     });
-    y += Math.ceil(band.length / COLS) * (H + GAP_Y) + 56;
+    y += gh + BAND_GAP;
   }
   return {
     nodes: out,
@@ -172,11 +289,19 @@ const edgeSwatch: Record<string, string> = {
 };
 
 export function TopologyPage() {
-  const [edgeKind, setEdgeKind] = useState("");
-  const [depth, setDepth] = useState(3);
-  const [root, setRoot] = useState("");
-  const [view, setView] = useState<"flow" | "layers">("flow");
-  const [visible, setVisible] = useState<Set<OSILayer>>(new Set(LAYER_ORDER));
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/app/topology" });
+  const edgeKind = search.kinds ?? "";
+  const depth = search.depth ?? 3;
+  const root = search.root ?? "";
+  const view = search.view ?? "flow";
+  const drill = search.drill ?? null;
+  const visible = useMemo(() => new Set<OSILayer>(search.layers ?? OSI_LAYERS), [search.layers]);
+
+  const update = (patch: Partial<typeof search>) => {
+    navigate({ to: "/topology", search: { ...search, ...patch }, replace: true });
+  };
+  const setDrill = (l: OSILayer | null) => update({ drill: l ?? undefined });
 
   const { data: relKinds } = useQuery({
     queryKey: ["relationship-kinds"],
@@ -210,13 +335,15 @@ export function TopologyPage() {
       ).data,
   });
 
-  const toggleLayer = (l: OSILayer) =>
-    setVisible((prev) => {
-      const next = new Set(prev);
-      if (next.has(l)) next.delete(l);
-      else next.add(l);
-      return next;
+  const toggleLayer = (l: OSILayer) => {
+    const next = new Set(visible);
+    if (next.has(l)) next.delete(l);
+    else next.add(l);
+    update({
+      layers: next.size === OSI_LAYERS.length ? undefined : [...next],
+      ...(drill === l ? { drill: undefined } : {}),
     });
+  };
 
   const legendKinds = useMemo(
     () => [...new Set((data?.edges ?? []).map((e) => e.kind))].toSorted(),
@@ -234,6 +361,8 @@ export function TopologyPage() {
             view={view}
             kindLayer={kindLayer}
             visible={visible}
+            drill={drill}
+            onDrill={setDrill}
           />
         </ReactFlowProvider>
       )}
@@ -249,59 +378,46 @@ export function TopologyPage() {
             </p>
           </div>
           <div className="hidden h-6 w-px bg-border sm:block" />
-          <Select value={view} onValueChange={(v) => setView(v as "flow" | "layers")}>
-            <SelectTrigger size="sm" className="w-28 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="flow">Flow</SelectItem>
-              <SelectItem value="layers">OSI layers</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
+          <SearchableSelect
+            value={view}
+            onValueChange={(v) => update({ view: v as "flow" | "layers", drill: undefined })}
+            options={[
+              { value: "flow", label: "Flow" },
+              { value: "layers", label: "OSI layers" },
+            ]}
+            searchPlaceholder="View…"
+            className="w-28"
+          />
+          <SearchableSelect
             value={root || "__all__"}
-            onValueChange={(v) => setRoot(v === "__all__" ? "" : v)}
-          >
-            <SelectTrigger size="sm" className="w-44 text-xs">
-              <SelectValue placeholder="Focus root" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">Full graph</SelectItem>
-              {(resources ?? []).map((r) => (
-                <SelectItem key={r.id} value={r.id}>
-                  {r.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
+            onValueChange={(v) => update({ root: v === "__all__" ? undefined : v })}
+            options={[
+              { value: "__all__", label: "Full graph" },
+              ...(resources ?? []).map((r) => ({ value: r.id, label: r.name })),
+            ]}
+            placeholder="Focus root"
+            searchPlaceholder="Search resources…"
+            className="w-44"
+          />
+          <SearchableSelect
             value={edgeKind || "__all__"}
-            onValueChange={(v) => setEdgeKind(v === "__all__" ? "" : v)}
-          >
-            <SelectTrigger size="sm" className="w-36 text-xs">
-              <SelectValue placeholder="Edge kind" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All edge kinds</SelectItem>
-              {(relKinds ?? []).map((k) => (
-                <SelectItem key={k.name} value={k.name}>
-                  {k.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={String(depth)} onValueChange={(v) => setDepth(Number(v))}>
-            <SelectTrigger size="sm" className="w-28 font-mono text-xs" disabled={!root}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[1, 2, 3, 4, 5].map((d) => (
-                <SelectItem key={d} value={String(d)}>
-                  depth {d}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            onValueChange={(v) => update({ kinds: v === "__all__" ? undefined : v })}
+            options={[
+              { value: "__all__", label: "All edge kinds" },
+              ...(relKinds ?? []).map((k) => ({ value: k.name, label: k.name })),
+            ]}
+            placeholder="Edge kind"
+            searchPlaceholder="Search edge kinds…"
+            className="w-36"
+          />
+          <SearchableSelect
+            value={String(depth)}
+            onValueChange={(v) => update({ depth: Number(v) })}
+            options={[1, 2, 3, 4, 5].map((d) => ({ value: String(d), label: `depth ${d}` }))}
+            searchPlaceholder="Depth…"
+            className="w-28 font-mono"
+            disabled={!root}
+          />
           {view === "layers" && (
             <div className="flex items-center gap-1.5">
               {LAYER_ORDER.map((l) => (
@@ -337,11 +453,15 @@ function FlowCanvas({
   view,
   kindLayer,
   visible,
+  drill,
+  onDrill,
 }: {
   topology: TopologyResult;
   view: "flow" | "layers";
   kindLayer: Map<string, OSILayer>;
   visible: Set<OSILayer>;
+  drill: OSILayer | null;
+  onDrill: (l: OSILayer | null) => void;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -379,18 +499,44 @@ function FlowCanvas({
       setEdges(g.edges);
     };
     if (view === "layers") {
-      apply(layerLayout(ns, es, kindLayer, visible));
+      apply(layerLayout(ns, es, kindLayer, visible, drill));
     } else {
-      layout(ns, es).then(apply);
+      layout(ns, es, kindLayer).then(apply);
     }
     return () => {
       alive = false;
     };
-  }, [topology, view, kindLayer, visible, setNodes, setEdges]);
+  }, [topology, view, kindLayer, visible, drill, setNodes, setEdges]);
 
-  const onNodeClick = useCallback((_: unknown, node: Node) => {
-    if (node.type === "resource") setSelected(node.id);
-  }, []);
+  const onNodeClick = useCallback(
+    (_: unknown, node: Node) => {
+      if (node.type === "resource") {
+        setSelected(node.id);
+      } else if (
+        view === "layers" &&
+        node.type === "layerGroup" &&
+        node.data.layer &&
+        !node.data.drilled
+      ) {
+        onDrill(node.data.layer as OSILayer);
+      }
+    },
+    [onDrill, view],
+  );
+
+  // Populated bands drive the drill breadcrumb's prev/next targets.
+  const populated = useMemo(() => {
+    const counts = new Map<OSILayer, number>();
+    for (const n of topology.nodes ?? []) {
+      const l = kindLayer.get(n.kind) ?? ("infra" as OSILayer);
+      counts.set(l, (counts.get(l) ?? 0) + 1);
+    }
+    return LAYER_ORDER.filter((l) => visible.has(l) && (counts.get(l) ?? 0) > 0);
+  }, [topology, kindLayer, visible]);
+  const drillIdx = drill ? populated.indexOf(drill) : -1;
+  const prevLayer = drillIdx > 0 ? populated[drillIdx - 1] : null;
+  const nextLayer =
+    drillIdx >= 0 && drillIdx < populated.length - 1 ? populated[drillIdx + 1] : null;
 
   const selectedNode = useMemo(
     () => (topology.nodes ?? []).find((n) => n.id === selected),
@@ -423,6 +569,48 @@ function FlowCanvas({
         <MiniMap pannable zoomable position="bottom-right" className="!bg-card" />
         <Controls position="bottom-left" />
       </ReactFlow>
+
+      {/* Drill breadcrumb — shown while focused on one OSI band */}
+      {view === "layers" && drill && (
+        <div className="absolute top-24 left-4 z-10 flex items-center gap-2 rounded-xl border border-border bg-card/90 px-3 py-1.5 font-mono text-[11px] shadow-lg backdrop-blur-md">
+          <button
+            className="flex items-center gap-1.5 text-muted-foreground transition hover:text-foreground"
+            onClick={() => onDrill(null)}
+          >
+            <Layers className="size-3" />
+            layers
+          </button>
+          <span className="text-muted-foreground/50">›</span>
+          <span className={layerTone[drill].text}>{LAYER_TITLES[drill]}</span>
+          {(prevLayer || nextLayer) && <div className="ml-1 h-4 w-px bg-border" />}
+          {prevLayer && (
+            <button
+              className={cn(
+                "flex items-center gap-0.5 transition hover:opacity-100",
+                layerTone[prevLayer].text,
+                "opacity-70",
+              )}
+              onClick={() => onDrill(prevLayer)}
+            >
+              <ChevronUp className="size-3" />
+              {prevLayer}
+            </button>
+          )}
+          {nextLayer && (
+            <button
+              className={cn(
+                "flex items-center gap-0.5 transition hover:opacity-100",
+                layerTone[nextLayer].text,
+                "opacity-70",
+              )}
+              onClick={() => onDrill(nextLayer)}
+            >
+              <ChevronDown className="size-3" />
+              {nextLayer}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Floating inspector */}
       {selectedNode && (

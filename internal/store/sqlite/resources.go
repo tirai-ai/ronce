@@ -59,6 +59,21 @@ func scanResource(row interface{ Scan(...any) error }) (*domain.Resource, error)
 	return &r, nil
 }
 
+// ftsQuery converts a free-text query into a safe FTS5 expression. Each
+// whitespace-separated term becomes a double-quoted phrase with a trailing
+// prefix wildcard ("web"* "02"*), AND-combined. Quoting keeps user input out
+// of FTS syntax: hyphens, colons, parens and operators stay literal, and
+// embedded quotes are stripped rather than risk unbalanced quoting.
+func ftsQuery(s string) string {
+	var terms []string
+	for _, t := range strings.Fields(s) {
+		if t = strings.ReplaceAll(t, `"`, ""); t != "" {
+			terms = append(terms, `"`+t+`"*`)
+		}
+	}
+	return strings.Join(terms, " ")
+}
+
 // ListResources returns active resources matching the filter.
 func (db *DB) ListResources(ctx context.Context, f ResourceFilter) (*Page[domain.Resource], error) {
 	limit := f.Limit
@@ -89,11 +104,11 @@ func (db *DB) ListResources(ctx context.Context, f ResourceFilter) (*Page[domain
 		where = append(where, "EXISTS (SELECT 1 FROM json_each(resources.tags) je WHERE je.value = ?)")
 		args = append(args, f.Tag)
 	}
-	if f.Query != "" {
+	if q := ftsQuery(f.Query); q != "" {
 		// FTS5 match on the external-content table joined by rowid.
 		where = append(where,
 			"rowid IN (SELECT rowid FROM resources_fts WHERE resources_fts MATCH ?)")
-		args = append(args, f.Query)
+		args = append(args, q)
 	}
 	if f.Cursor != "" {
 		ca, id, err := decodeCursor(f.Cursor)

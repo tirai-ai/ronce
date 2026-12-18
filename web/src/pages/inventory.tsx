@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { KindBadge, StatusBadge } from "@/components/badges";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -225,19 +226,17 @@ function SelectFilter({
   onChange: (v: string) => void;
 }) {
   return (
-    <Select value={value || "__all__"} onValueChange={(v) => onChange(v === "__all__" ? "" : v)}>
-      <SelectTrigger size="sm" className="w-40 text-xs">
-        <SelectValue placeholder={label} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="__all__">All {label.toLowerCase()}</SelectItem>
-        {options.map((o) => (
-          <SelectItem key={o} value={o}>
-            {o}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <SearchableSelect
+      value={value || "__all__"}
+      onValueChange={(v) => onChange(v === "__all__" ? "" : v)}
+      options={[
+        { value: "__all__", label: `All ${label.toLowerCase()}` },
+        ...options.map((o) => ({ value: o, label: o })),
+      ]}
+      placeholder={label}
+      searchPlaceholder={`Search ${label.toLowerCase()}…`}
+      className="w-40"
+    />
   );
 }
 

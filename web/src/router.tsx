@@ -11,7 +11,7 @@ import * as v from "valibot";
 
 import { AppShell } from "@/components/app-shell";
 import { api } from "@/lib/api";
-import { ENVS, STATUSES } from "@/lib/types";
+import { ENVS, OSI_LAYERS, STATUSES, type OSILayer } from "@/lib/types";
 
 // Enum-ish search param that tolerates bad values: anything outside the
 // allowed list is dropped to undefined instead of failing validation, so a
@@ -34,6 +34,32 @@ const inventorySearch = v.object({
   environment: optEnum(ENVS),
   status: optEnum(STATUSES),
   owner: v.optional(v.string()),
+});
+
+const topologySearch = v.object({
+  view: optEnum(["flow", "layers"] as const),
+  root: v.optional(v.string()),
+  kinds: v.optional(v.string()),
+  depth: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((s) => {
+        const n = Number(s);
+        return Number.isInteger(n) && n >= 1 && n <= 5 ? n : undefined;
+      }),
+    ),
+  ),
+  layers: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((s): OSILayer[] | undefined =>
+        Array.isArray(s)
+          ? s.filter((x): x is OSILayer => (OSI_LAYERS as readonly string[]).includes(x as string))
+          : undefined,
+      ),
+    ),
+  ),
+  drill: optEnum(OSI_LAYERS),
 });
 
 async function ensureSession(qc: QueryClient) {
@@ -94,6 +120,7 @@ export function buildRouter(queryClient: QueryClient) {
   const topologyRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/topology",
+    validateSearch: (search) => v.parse(topologySearch, search),
     component: lazyRouteComponent(() => import("@/pages/topology"), "TopologyPage"),
   });
   const impactRoute = createRoute({
