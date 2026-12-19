@@ -41,6 +41,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, qs } from "@/lib/api";
 import { useMe } from "@/lib/auth";
+import { flowGroups } from "@/lib/topology-groups";
 import { cn } from "@/lib/utils";
 import {
   layerTone,
@@ -195,8 +196,8 @@ function LayerGroupNode({ data }: NodeProps<GNode>) {
 const nodeTypes = { resource: ResourceNode, layerGroup: LayerGroupNode };
 const elk = new ELK();
 
-// layout runs ELK's layered algorithm with one compound container per
-// OSI band (INCLUDE_CHILDREN keeps cross-band edges routable). Child
+// layout runs ELK's layered algorithm with a compound container for each
+// connected group within an OSI layer (INCLUDE_CHILDREN keeps cross-group edges routable). Child
 // positions come back parent-relative — mapped straight onto React
 // Flow's parentId/extent:"parent" model.
 async function layout(
@@ -204,14 +205,13 @@ async function layout(
   edges: Edge[],
   kindLayer: Map<string, OSILayer>,
 ): Promise<{ nodes: Node[]; edges: Edge[] }> {
-  const bandOf = (n: RNode) => kindLayer.get(n.data.kind) ?? "infra";
-  const byLayer = new Map<OSILayer, RNode[]>();
-  for (const n of nodes) {
-    const l = bandOf(n);
-    const list = byLayer.get(l) ?? [];
-    list.push(n);
-    byLayer.set(l, list);
-  }
+  const layers = new Map(nodes.map((n) => [n.id, kindLayer.get(n.data.kind) ?? "infra"]));
+  const groups = flowGroups(layers, edges).map(({ layer, members }, i) => ({
+    id: `group-${i}`,
+    layer,
+    members,
+  }));
+  const groupLayers = new Map(groups.map((group) => [group.id, group.layer]));
 
   // Separate attachment points allow ELK to route parallel edges independently.
   const ports = new Map<string, NonNullable<ElkNode["ports"]>>();
@@ -252,15 +252,15 @@ async function layout(
       "elk.json.edgeCoords": "ROOT",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
     },
-    children: LAYER_ORDER.filter((l) => byLayer.has(l)).map((l) => ({
-      id: `band-${l}`,
+    children: groups.map((group) => ({
+      id: group.id,
       layoutOptions: { "elk.padding": PAD },
-      children: (byLayer.get(l) ?? []).map((n) => ({
-        id: n.id,
+      children: group.members.map((id) => ({
+        id,
         width: NODE_WIDTH,
         height: NODE_HEIGHT,
         layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
-        ports: ports.get(n.id) ?? [],
+        ports: ports.get(id) ?? [],
       })),
     })),
     edges: edges.map((e) => ({
@@ -276,7 +276,7 @@ async function layout(
   const out: Node[] = [];
   const absolutePositions = new Map<string, Point>();
   for (const g of result.children ?? []) {
-    const layer = g.id.replace("band-", "") as OSILayer;
+    const layer = groupLayers.get(g.id) ?? "infra";
     const items = g.children ?? [];
     out.push({
       id: g.id,

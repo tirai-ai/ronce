@@ -38,9 +38,6 @@ const IMPACT_STYLE: Record<string, { badge: string; help: string }> = {
   },
 };
 
-// Containers whose outage propagates to children via `contains`; checked by default.
-const CONTAINER_KINDS = new Set(["provider", "site", "region"]);
-
 type ImpactTreeNode = NodeWithDepth & { children: ImpactTreeNode[] };
 
 // The API returns nodes with ancestors before descendants; a depth stack
@@ -97,7 +94,7 @@ export function ImpactPage() {
   const selected =
     (all ?? []).find((r) => r.id === selectedId) ??
     (preselect?.id === selectedId ? preselect : null);
-  const includeContains = search.contains ?? CONTAINER_KINDS.has(selected?.kind ?? "");
+  const includeContains = search.contains ?? true;
 
   const {
     data: impact,
@@ -170,7 +167,7 @@ export function ImpactPage() {
             onCheckedChange={(v) => update({ contains: v === true })}
           />
           <Label htmlFor="contains" className="text-xs font-normal text-muted-foreground">
-            Include <code className="font-mono">contains</code> (site/provider outage)
+            Include <code className="font-mono">contains</code> (contained resources)
           </Label>
         </div>
       </div>
