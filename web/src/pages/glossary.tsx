@@ -20,7 +20,7 @@ import {
   type OSILayer,
 } from "@/lib/types";
 
-// Direction semantics from spec §5 — direction decides meaning.
+// Relationship direction determines its meaning.
 const REL_DIRECTION: Record<string, string> = {
   contains: "parent → child",
   hosts: "host → workload",

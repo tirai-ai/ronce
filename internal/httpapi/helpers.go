@@ -12,7 +12,7 @@ import (
 
 const maxBody = 4 << 20 // 4 MiB request size cap
 
-// errorEnvelope is the consistent error body per spec §7.
+// errorEnvelope is the consistent REST error body.
 type errorEnvelope struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`

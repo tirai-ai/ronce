@@ -1,4 +1,4 @@
-# Ronce — Docker Swarm example (spec §10).
+# Ronce — Docker Swarm example.
 #
 #   docker stack deploy -c deploy/swarm.yaml ronce
 #

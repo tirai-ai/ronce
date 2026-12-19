@@ -1,6 +1,6 @@
 # GoReleaser: builds the ronce CLI for agent/operator hosts.
 # Server binaries are not a distribution target — the API and web ship
-# only as OCI images (spec §10).
+# only as OCI images.
 version: 2
 
 project_name: ronce

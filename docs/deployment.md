@@ -1,6 +1,6 @@
 # Deploying Ronce
 
-Ronce deploys as two containers (spec §10):
+Ronce deploys as two containers:
 
 | Service | Image | Role |
 |---|---|---|

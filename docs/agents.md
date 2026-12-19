@@ -68,7 +68,7 @@ ronce resource get <id>
 echo '{"kind":"server","name":"web-01"}' | ronce resource create --idempotency-key "$(uuidgen)"
 ronce relationship create --from <host-id> --to <app-id> --kind hosts
 ronce topology --root <id> --depth 2
-ronce impact <id>
+ronce impact <id> --include-contains
 ronce export > graph.json
 ronce import graph.json --dry-run
 ronce import graph.json --skip-conflicts
@@ -128,7 +128,18 @@ Conventions agents should follow:
   `source: "manual"`.
 - `update_*` requires `expected_version` — get it from `get_resource`;
   on `version_conflict`, re-read and retry rather than force.
-- `get_blast_radius` reports *potential* impact with explicit
-  assumptions — do not present it as a predicted outage.
+- `get_blast_radius` reports potential impact with explicit assumptions.
+  Set `include_contains: true` to match the Web UI's default scenario.
+  The REST equivalent is `?include_contains=true` and the CLI flag is
+  `--include-contains`. These automation interfaces default to false.
+  Containment propagates from parent to child when included. Dependencies
+  and routing propagate in reverse, while hosting propagates from host to
+  workload. Connectivity, backup and replication edges provide context.
+- Availability groups are recorded in relationship properties as
+  `{"availability":{"group":"backend","min_available":1}}`.
+  Groups are scoped by consumer and relationship kind. A minimum greater
+  than one models quorum. Primary/standby roles with a minimum of one
+  model conditional failover. Ungrouped dependencies and hosts are required,
+  and routing without an availability policy yields unknown impact.
 - `retire_resource` / `unlink_resources` are privileged (retire scope)
   and soft-delete; there is no hard delete.

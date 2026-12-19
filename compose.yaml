@@ -1,4 +1,4 @@
-# Ronce — primary installation path (spec §10).
+# Ronce — primary installation path.
 # Single api instance owns the SQLite database on the `ronce-data`
 # volume; the web proxy is the only published entry point (loopback by
 # default — put TLS in front before exposing it further).

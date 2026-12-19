@@ -9,22 +9,43 @@ Self-hosted infrastructure inventory and topology platform. A single
 SQLite database owns a typed graph of resources (servers, applications,
 networks, sites…) and relationships (`hosts`, `depends_on`,
 `contains`…). Humans use the Web UI; agents use REST, MCP or the CLI.
+The inventory is maintained by humans and agents. Ronce records infrastructure
+and simulates dependencies without automatic discovery, monitoring or provisioning.
 
 - **API** — `ronced`: Go REST + MCP (Streamable HTTP) on SQLite
 - **Web** — React SPA (Vite, TanStack, Tailwind, React Flow + ELK)
 - **CLI** — `ronce`: thin authenticated client for automation
-- **Spec** — `specs/ronce-spec-v0.1.md`; API contract in `api/openapi.yaml`
+- **Docs** — [API contract](api/openapi.yaml), [agent integration](docs/agents.md),
+  [deployment](docs/deployment.md) and [state invariants](docs/INVARIANTS.md)
 
 ### OSI layers
 
 Every resource kind carries an `osi_layer` band: `infra`
-(provider/region/site), `L3` (network, subnet, ip_address, hosts),
+(provider/region/site), `L3` (network, subnet, ip_address, server,
+VM, cluster, container, storage, backup),
 `L4` (load_balancer, firewall, port_listener) or `L7` (application,
 service, database, dns_record, certificate, api_endpoint). L5/L6
 concepts collapse into L7. The Topology page's **OSI layers** view
 stratifies the graph into those bands. The kind set is built-in and
 fixed; `GET /api/v1/edge-rules` describes which kinds each
 relationship kind may connect.
+
+### Topology and impact
+
+**Flow** lays out directed relationships and groups connected resources within
+each OSI layer. Otherwise isolated resources can share a group when they have a
+direct parent, host or dependency in common. A connected cluster and its members
+retain their own group even if a member shares a provider with other resources.
+Single resources use their layer color without a surrounding group card. The
+cards are visual groupings derived from the displayed graph. Actual containment,
+hosting and dependency relationships are represented by the labeled edges.
+
+**Impact analysis** simulates failure through reverse `depends_on`, reverse
+`routes_to` and forward `hosts`. Forward `contains` is enabled by default in
+the Web UI and can be disabled to scope the simulation. API, MCP and CLI callers
+explicitly opt into containment propagation. Documented availability groups,
+quorum requirements and failover policies determine the simulated impact.
+Results describe potential impact, including uncertainty and truncation.
 
 ## Quick start (Docker Compose)
 
