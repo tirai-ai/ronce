@@ -7,6 +7,7 @@ import {
   BaseEdge,
   Controls,
   Handle,
+  MarkerType,
   MiniMap,
   Position,
   ReactFlow,
@@ -234,15 +235,22 @@ async function layout(
     ports.set(edge.target, incoming);
   }
 
-  const PAD = "[top=60,left=36,bottom=36,right=36]";
+  const resourceNode = (id: string): ElkNode => ({
+    id,
+    width: NODE_WIDTH,
+    height: NODE_HEIGHT,
+    layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
+    ports: ports.get(id) ?? [],
+  });
+  const PAD = "[top=44,left=24,bottom=24,right=24]";
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.edgeRouting": "ORTHOGONAL",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "150",
-      "elk.spacing.nodeNode": "52",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "90",
+      "elk.spacing.nodeNode": "36",
       "elk.spacing.edgeNode": "28",
       "elk.spacing.edgeEdge": "22",
       "elk.layered.spacing.edgeNodeBetweenLayers": "28",
@@ -252,17 +260,15 @@ async function layout(
       "elk.json.edgeCoords": "ROOT",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
     },
-    children: groups.map((group) => ({
-      id: group.id,
-      layoutOptions: { "elk.padding": PAD },
-      children: group.members.map((id) => ({
-        id,
-        width: NODE_WIDTH,
-        height: NODE_HEIGHT,
-        layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
-        ports: ports.get(id) ?? [],
-      })),
-    })),
+    children: groups.map((group) =>
+      group.members.length === 1
+        ? resourceNode(group.members[0])
+        : {
+            id: group.id,
+            layoutOptions: { "elk.padding": PAD },
+            children: group.members.map(resourceNode),
+          },
+    ),
     edges: edges.map((e) => ({
       id: e.id,
       sources: [`${e.id}:out`],
@@ -276,6 +282,14 @@ async function layout(
   const out: Node[] = [];
   const absolutePositions = new Map<string, Point>();
   for (const g of result.children ?? []) {
+    const standalone = byId.get(g.id);
+    if (standalone) {
+      standalone.position = { x: g.x ?? 0, y: g.y ?? 0 };
+      standalone.data.tone = layerTone[layers.get(g.id) ?? "infra"].stripe;
+      absolutePositions.set(g.id, standalone.position);
+      out.push(standalone);
+      continue;
+    }
     const layer = groupLayers.get(g.id) ?? "infra";
     const items = g.children ?? [];
     out.push({
@@ -606,14 +620,29 @@ export function TopologyPage() {
           )}
         </div>
 
-        <div className="pointer-events-auto hidden items-center gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 font-mono text-[11px] text-muted-foreground shadow-lg backdrop-blur-md sm:flex">
-          {legendKinds.map((k) => (
-            <span key={k} className="flex items-center gap-1.5">
-              <span className={cn("h-0.5 w-4", edgeSwatch[k] ?? "bg-zinc-400")} />
-              {k}
-            </span>
-          ))}
-          {legendKinds.length === 0 && <span>no edges</span>}
+        <div className="pointer-events-auto hidden flex-col gap-2 rounded-xl border border-border bg-card/90 px-3 py-2 font-mono text-[11px] text-muted-foreground shadow-lg backdrop-blur-md sm:flex">
+          {view === "flow" && (
+            <div className="flex flex-wrap items-center gap-3">
+              {OSI_LAYERS.map((layer) => (
+                <span
+                  key={layer}
+                  className={cn("flex items-center gap-1.5", layerTone[layer].text)}
+                >
+                  <span className={cn("size-2 rounded-full", layerTone[layer].dot)} />
+                  {LAYER_TITLES[layer]}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {legendKinds.map((k) => (
+              <span key={k} className="flex items-center gap-1.5">
+                <span className={cn("h-0.5 w-4", edgeSwatch[k] ?? "bg-zinc-400")} />
+                {k}
+              </span>
+            ))}
+            {legendKinds.length === 0 && <span>no edges</span>}
+          </div>
         </div>
       </div>
     </div>
@@ -797,6 +826,7 @@ function FlowCanvas({
         type: "topology",
         zIndex: 1,
         label: e.kind,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
         labelStyle: {
           fontSize: 10,
           fontFamily: "JetBrains Mono, monospace",
@@ -811,7 +841,7 @@ function FlowCanvas({
             ? { stroke: "#6366f1", strokeWidth: 2 }
             : e.kind === "backed_up_by"
               ? { stroke: "#10b981" }
-              : undefined,
+              : { stroke: "var(--muted-foreground)", strokeWidth: 1.5 },
       }));
     const apply = (g: { nodes: Node[]; edges: Edge[] }) => {
       if (!alive) return;
