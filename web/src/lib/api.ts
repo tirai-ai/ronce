@@ -54,7 +54,13 @@ async function req<T>(
 
 export const api = {
   get: <T>(path: string) => req<T>("GET", path),
-  post: <T>(path: string, body?: unknown) => req<T>("POST", path, body ?? {}),
+  post: <T>(path: string, body?: unknown, version?: number) =>
+    req<T>(
+      "POST",
+      path,
+      body ?? {},
+      version !== undefined ? { "If-Match": String(version) } : undefined,
+    ),
   patch: <T>(path: string, body: unknown, version?: number) =>
     req<T>(
       "PATCH",

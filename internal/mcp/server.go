@@ -49,6 +49,13 @@ type Backend interface {
 	ValidateImport(ctx context.Context, actor domain.Actor, doc *service.GraphDocument) (*service.ImportReport, error)
 	ImportGraph(ctx context.Context, actor domain.Actor, requestID string, doc *service.GraphDocument, skipConflicts bool, idemKey string) (*service.ImportReport, error)
 	ListAuditEvents(ctx context.Context, actor domain.Actor, f sqlite.AuditFilter) (*sqlite.Page[domain.AuditEvent], error)
+	ListScratchpads(ctx context.Context, actor domain.Actor, f sqlite.ScratchpadFilter) (*sqlite.Page[domain.ScratchpadSummary], error)
+	GetScratchpad(ctx context.Context, actor domain.Actor, id string) (*domain.Scratchpad, error)
+	ValidateScratchpad(ctx context.Context, actor domain.Actor, raw json.RawMessage) (*service.ScratchpadValidationReport, error)
+	CreateScratchpad(ctx context.Context, actor domain.Actor, requestID string, raw json.RawMessage, idemKey string) (int, []byte, error)
+	UpdateScratchpadDocument(ctx context.Context, actor domain.Actor, requestID, id string, raw json.RawMessage, expectedVersion int) (*domain.Scratchpad, error)
+	ArchiveScratchpad(ctx context.Context, actor domain.Actor, requestID, id string, expectedVersion int) (*domain.Scratchpad, error)
+	UnarchiveScratchpad(ctx context.Context, actor domain.Actor, requestID, id string, expectedVersion int) (*domain.Scratchpad, error)
 }
 
 // NewServer builds the MCP server over any backend (used by both the
@@ -234,6 +241,44 @@ type gapIgnoreIn struct {
 type gapRestoreIn struct {
 	ID    string `json:"id" jsonschema:"resource ID"`
 	Issue string `json:"issue" jsonschema:"documentation gap issue to restore"`
+}
+
+type scratchpadListIn struct {
+	Query           string `json:"query,omitempty" jsonschema:"title search"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"include archived scratchpads"`
+	Cursor          string `json:"cursor,omitempty"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"max results (default 50)"`
+}
+
+type scratchpadDocumentIn struct {
+	Document any `json:"document" jsonschema:"strict scratchpad schema v1 object: schema_version, meta, zones, nodes, edges, annotations, panels, optional legend/layout. layout.pins is read-only."`
+}
+
+type scratchpadCreateIn struct {
+	Document       any    `json:"document" jsonschema:"strict scratchpad schema v1 object; validate_scratchpad first"`
+	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"dedupe key for safe retries"`
+}
+
+type scratchpadUpdateIn struct {
+	ID              string `json:"id"`
+	ExpectedVersion int    `json:"expected_version" jsonschema:"current scratchpad version; re-read and retry on 412"`
+	Document        any    `json:"document" jsonschema:"complete replacement scratchpad schema v1 object; existing pins for surviving node IDs are preserved"`
+}
+
+type scratchpadArchiveIn struct {
+	ID              string `json:"id"`
+	ExpectedVersion int    `json:"expected_version"`
+}
+
+func rawScratchpadDocument(v any) (json.RawMessage, error) {
+	if v == nil {
+		return nil, domain.NewErr(422, "invalid_document", "document is required")
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, domain.NewErr(422, "invalid_document", "document must be a JSON object")
+	}
+	return json.RawMessage(b), nil
 }
 
 // importIn takes the document as `any`: its schema lives in
@@ -788,6 +833,138 @@ func registerTools(srv *sdkmcp.Server, svc Backend) {
 		return nil, map[string]any{
 			"events": page.Data, "next_cursor": page.NextCursor, "has_more": page.HasMore,
 		}, nil
+	})
+
+	registerScratchpadTools(srv, svc, readOnly, writing)
+}
+
+func registerScratchpadTools(srv *sdkmcp.Server, svc Backend, readOnly, writing *sdkmcp.ToolAnnotations) {
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "list_scratchpads", Annotations: readOnly,
+		Description: "List agent-authored visual architecture scratchpads. Returns title, version, timestamps and archive state; use get_scratchpad for the full document.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scratchpadListIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		limit := in.Limit
+		if limit <= 0 {
+			limit = 50
+		}
+		page, err := svc.ListScratchpads(ctx, actor, sqlite.ScratchpadFilter{
+			Query: in.Query, IncludeArchived: in.IncludeArchived,
+			Cursor: in.Cursor, Limit: limit,
+		})
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, map[string]any{
+			"scratchpads": page.Data, "next_cursor": page.NextCursor, "has_more": page.HasMore,
+		}, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "get_scratchpad", Annotations: readOnly,
+		Description: "Get one scratchpad including its canonical schema v1 document and server-owned layout pins.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in idIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		sp, err := svc.GetScratchpad(ctx, actor, in.ID)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, sp, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "validate_scratchpad", Annotations: readOnly,
+		Description: "Strictly validate a scratchpad schema v1 document without writing. Always use this before create_scratchpad or update_scratchpad. Node types: actor, process, service, database, state, artifact, external, note. Edge types: request, dependency, data, filesystem, control, reference.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scratchpadDocumentIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		raw, err := rawScratchpadDocument(in.Document)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		report, err := svc.ValidateScratchpad(ctx, actor, raw)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, report, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "create_scratchpad", Annotations: writing,
+		Description: "Create an agent-authored visual architecture scratchpad. This never creates inventory resources. Validate first; use idempotency_key for safe retries. Requires scratchpad_write scope or editor role.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scratchpadCreateIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		raw, err := rawScratchpadDocument(in.Document)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		_, body, err := svc.CreateScratchpad(ctx, actor, requestID(req), raw, in.IdempotencyKey)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		var out any
+		_ = json.Unmarshal(body, &out)
+		return nil, out, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "update_scratchpad", Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: true, DestructiveHint: boolp(false), OpenWorldHint: boolp(false)},
+		Description: "Replace a scratchpad's complete semantic document. Requires expected_version from get_scratchpad. Human pins are server-owned and survive for node IDs that still exist; layout.pins in the input is rejected.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scratchpadUpdateIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		raw, err := rawScratchpadDocument(in.Document)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		sp, err := svc.UpdateScratchpadDocument(ctx, actor, requestID(req), in.ID, raw, in.ExpectedVersion)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, sp, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "archive_scratchpad", Annotations: writing,
+		Description: "Archive a scratchpad. Archived scratchpads remain readable by ID but hidden from default lists and are read-only until unarchived.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scratchpadArchiveIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		sp, err := svc.ArchiveScratchpad(ctx, actor, requestID(req), in.ID, in.ExpectedVersion)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, sp, nil
+	})
+
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name: "unarchive_scratchpad", Annotations: writing,
+		Description: "Unarchive a scratchpad so it returns to default lists and becomes writable again.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scratchpadArchiveIn) (*sdkmcp.CallToolResult, any, error) {
+		actor, err := actorFrom(req)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		sp, err := svc.UnarchiveScratchpad(ctx, actor, requestID(req), in.ID, in.ExpectedVersion)
+		if err != nil {
+			return toolErr[any](err)
+		}
+		return nil, sp, nil
 	})
 }
 

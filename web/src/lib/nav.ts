@@ -1,6 +1,7 @@
 import {
   BookOpen01Icon,
   BoxesIcon,
+  Flowchart01Icon,
   LayoutDashboardIcon,
   LogsIcon,
   NetworkIcon,
@@ -19,6 +20,7 @@ export const NAV: {
   { to: "/", label: "Dashboard", icon: LayoutDashboardIcon, exact: true },
   { to: "/inventory", label: "Inventory", icon: BoxesIcon },
   { to: "/topology", label: "Topology", icon: NetworkIcon },
+  { to: "/scratchpads", label: "Scratchpads", icon: Flowchart01Icon },
   { to: "/impact", label: "Impact", icon: ZapIcon },
   { to: "/glossary", label: "Glossary", icon: BookOpen01Icon },
   { to: "/audit", label: "Audit", icon: LogsIcon, adminOnly: true },

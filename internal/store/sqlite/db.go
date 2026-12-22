@@ -316,7 +316,7 @@ func isUniqueViolation(err error) bool {
 
 // cursor pagination helpers
 
-// encodeCursor builds an opaque cursor from a row's (created_at, id).
+// encodeCursor builds an opaque cursor from a row's sort timestamp and ID.
 func encodeCursor(createdAt, id string) string {
 	return base64Encode(createdAt + "|" + id)
 }

@@ -59,6 +59,7 @@ func rootCmd() *cobra.Command {
 	root.AddCommand(impactCmd())
 	root.AddCommand(exportCmd())
 	root.AddCommand(importCmd())
+	root.AddCommand(scratchpadCmd())
 	root.AddCommand(mcpCmd())
 	root.AddCommand(versionCmd())
 	return root
@@ -89,6 +90,17 @@ func printText(w io.Writer, v any) error {
 		for _, r := range t.Data {
 			fmt.Fprintf(w, "%-38s %-14s %-24s %-12s %-10s %-16s\n",
 				r.ID, r.Kind, r.Name, r.Environment, r.Status, r.Owner)
+		}
+		return nil
+	case *sqlite.Page[domain.ScratchpadSummary]:
+		fmt.Fprintf(w, "%-38s %-42s %-9s %-25s\n", "ID", "TITLE", "ARCHIVED", "UPDATED")
+		for _, sp := range t.Data {
+			archived := "no"
+			if sp.ArchivedAt != nil {
+				archived = "yes"
+			}
+			fmt.Fprintf(w, "%-38s %-42s %-9s %-25s\n",
+				sp.ID, sp.Title, archived, sp.UpdatedAt.Format("2006-01-02T15:04:05Z"))
 		}
 		return nil
 	default:
@@ -466,6 +478,209 @@ func importCmd() *cobra.Command {
 	cmd.Flags().Bool("dry-run", false, "validate only, no changes")
 	cmd.Flags().Bool("skip-conflicts", false, "skip resources/edges whose IDs already exist")
 	cmd.Flags().String("idempotency-key", "", "idempotency key")
+	return cmd
+}
+
+func scratchpadCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "scratchpad", Short: "Manage agent-authored visual scratchpads"}
+
+	readDocument := func(cmd *cobra.Command) (json.RawMessage, error) {
+		raw, err := readFileOrStdin(must(cmd, "file"))
+		if err != nil {
+			return nil, err
+		}
+		if !json.Valid(raw) {
+			return nil, fmt.Errorf("scratchpad document is not valid JSON")
+		}
+		return json.RawMessage(raw), nil
+	}
+
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List scratchpads",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			page, err := c.ListScratchpads(context.Background(), emptyActor, sqlite.ScratchpadFilter{
+				Query:           must(cmd, "query"),
+				IncludeArchived: boolFlag(cmd, "include-archived"),
+				Limit:           intFlag(cmd, "limit", 100),
+			})
+			if err != nil {
+				return err
+			}
+			return print(cmd, page)
+		},
+	}
+	list.Flags().String("query", "", "title search")
+	list.Flags().Bool("include-archived", false, "include archived scratchpads")
+	list.Flags().Int("limit", 100, "max results")
+
+	get := &cobra.Command{
+		Use:   "get <id>",
+		Short: "Get one scratchpad envelope including version and document",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			sp, err := c.GetScratchpad(context.Background(), emptyActor, args[0])
+			if err != nil {
+				return err
+			}
+			return print(cmd, sp)
+		},
+	}
+
+	validate := &cobra.Command{
+		Use:   "validate --file scratchpad.json",
+		Short: "Strictly validate a scratchpad document without writing",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			raw, err := readDocument(cmd)
+			if err != nil {
+				return err
+			}
+			report, err := c.ValidateScratchpad(context.Background(), emptyActor, raw)
+			if err != nil {
+				return err
+			}
+			return print(cmd, report)
+		},
+	}
+	validate.Flags().String("file", "-", "scratchpad document JSON file (or - for stdin)")
+
+	create := &cobra.Command{
+		Use:   "create --file scratchpad.json",
+		Short: "Create a visual scratchpad from a schema v1 document",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			raw, err := readDocument(cmd)
+			if err != nil {
+				return err
+			}
+			_, body, err := c.CreateScratchpad(context.Background(), emptyActor, "", raw,
+				must(cmd, "idempotency-key"))
+			if err != nil {
+				return err
+			}
+			var v any
+			_ = json.Unmarshal(body, &v)
+			return print(cmd, v)
+		},
+	}
+	create.Flags().String("file", "-", "scratchpad document JSON file (or - for stdin)")
+	create.Flags().String("idempotency-key", "", "idempotency key for safe retries")
+
+	update := &cobra.Command{
+		Use:   "update <id> --file scratchpad.json --version N",
+		Short: "Replace a scratchpad document; pins survive for matching node IDs",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			raw, err := readDocument(cmd)
+			if err != nil {
+				return err
+			}
+			sp, err := c.UpdateScratchpadDocument(context.Background(), emptyActor, "",
+				args[0], raw, intFlag(cmd, "version", 0))
+			if err != nil {
+				return err
+			}
+			return print(cmd, sp)
+		},
+	}
+	update.Flags().String("file", "-", "scratchpad document JSON file (or - for stdin)")
+	update.Flags().Int("version", 0, "expected version (required, If-Match)")
+	_ = update.MarkFlagRequired("version")
+
+	export := &cobra.Command{
+		Use:   "export <id>",
+		Short: "Export only the canonical scratchpad document as JSON",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			sp, err := c.GetScratchpad(context.Background(), emptyActor, args[0])
+			if err != nil {
+				return err
+			}
+			var doc any
+			if err := json.Unmarshal(sp.Document, &doc); err != nil {
+				return err
+			}
+			data, err := json.MarshalIndent(doc, "", "  ")
+			if err != nil {
+				return err
+			}
+			if f := must(cmd, "file"); f != "" && f != "-" {
+				if err := os.WriteFile(f, data, 0o600); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "exported to %s\n", f)
+				return nil
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), string(data))
+			return nil
+		},
+	}
+	export.Flags().String("file", "-", "output file (or - for stdout)")
+
+	archive := &cobra.Command{
+		Use:   "archive <id> --version N",
+		Short: "Archive a scratchpad",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			sp, err := c.ArchiveScratchpad(context.Background(), emptyActor, "",
+				args[0], intFlag(cmd, "version", 0))
+			if err != nil {
+				return err
+			}
+			return print(cmd, sp)
+		},
+	}
+	archive.Flags().Int("version", 0, "expected version (required)")
+	_ = archive.MarkFlagRequired("version")
+
+	unarchive := &cobra.Command{
+		Use:   "unarchive <id> --version N",
+		Short: "Unarchive a scratchpad",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := getClient()
+			if err != nil {
+				return err
+			}
+			sp, err := c.UnarchiveScratchpad(context.Background(), emptyActor, "",
+				args[0], intFlag(cmd, "version", 0))
+			if err != nil {
+				return err
+			}
+			return print(cmd, sp)
+		},
+	}
+	unarchive.Flags().Int("version", 0, "expected version (required)")
+	_ = unarchive.MarkFlagRequired("version")
+
+	cmd.AddCommand(list, get, validate, create, update, export, archive, unarchive)
 	return cmd
 }
 

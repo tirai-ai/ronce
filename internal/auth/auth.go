@@ -75,7 +75,7 @@ func NewToken(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// NewAPIToken returns a roncetok_-prefixed 256-bit bearer token and the
+// NewAPIToken returns an rnc_-prefixed 256-bit bearer token and the
 // non-secret display prefix.
 func NewAPIToken() (secret, prefix string) {
 	raw := NewToken(32)

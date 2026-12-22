@@ -452,7 +452,7 @@ function ResetPasswordButton({
   );
 }
 
-const TOKEN_SCOPES = ["read", "write", "retire", "audit"];
+const TOKEN_SCOPES = ["read", "write", "retire", "audit", "scratchpad_read", "scratchpad_write"];
 
 function TokensTab() {
   const qc = useQueryClient();
@@ -517,8 +517,9 @@ function TokensTab() {
             <DialogHeader>
               <DialogTitle>Create API token</DialogTitle>
               <DialogDescription>
-                Scope-limited credential for agents. write enables mutations; retire enables
-                deletes; audit enables the audit log.
+                Scope-limited credential for agents. write enables inventory mutations; retire
+                enables deletes; audit enables the audit log; scratchpad scopes enable visual
+                drafts.
               </DialogDescription>
             </DialogHeader>
             {created ? (
@@ -552,7 +553,7 @@ function TokensTab() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Scopes</Label>
-                  <div className="flex gap-4">
+                  <div className="flex flex-wrap gap-x-4 gap-y-2">
                     {TOKEN_SCOPES.map((s) => (
                       <div key={s} className="flex items-center gap-2">
                         <Checkbox

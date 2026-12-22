@@ -10,50 +10,70 @@ import (
 )
 
 func TestActorAuthorizationMatrix(t *testing.T) {
+	all := []domain.Permission{
+		domain.PermGraphRead, domain.PermGraphWrite, domain.PermGraphRetire,
+		domain.PermAuditRead, domain.PermUsersManage, domain.PermTokensManage,
+		domain.PermScratchpadRead, domain.PermScratchpadWrite,
+	}
 	cases := []struct {
-		name                       string
-		actor                      domain.Actor
-		read, write, retire, audit bool
-		usersManage, tokensManage  bool
+		name  string
+		actor domain.Actor
+		want  map[domain.Permission]bool
 	}{
-		{"system", domain.Actor{Type: "system"}, true, true, true, true, true, true},
-		{"admin", domain.Actor{Type: "user", Role: domain.RoleAdmin}, true, true, true, true, true, true},
-		{"editor", domain.Actor{Type: "user", Role: domain.RoleEditor}, true, true, true, false, false, false},
-		{"viewer", domain.Actor{Type: "user", Role: domain.RoleViewer}, true, false, false, false, false, false},
-		{"user unknown role", domain.Actor{Type: "user", Role: "superuser"}, false, false, false, false, false, false},
-		{"token read", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead}}, true, false, false, false, false, false},
-		{"token write only", domain.Actor{Type: "token", Scopes: []string{domain.ScopeWrite}}, false, true, false, false, false, false},
-		{"token read+write", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite}}, true, true, false, false, false, false},
-		{"token full", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite, domain.ScopeRetire, domain.ScopeAudit}}, true, true, true, true, false, false},
-		{"token unknown scope", domain.Actor{Type: "token", Scopes: []string{"admin"}}, false, false, false, false, false, false},
-		{"empty actor", domain.Actor{}, false, false, false, false, false, false},
+		{"admin", domain.Actor{Type: "user", Role: domain.RoleAdmin}, map[domain.Permission]bool{
+			domain.PermGraphRead: true, domain.PermGraphWrite: true, domain.PermGraphRetire: true,
+			domain.PermAuditRead: true, domain.PermUsersManage: true, domain.PermTokensManage: true,
+			domain.PermScratchpadRead: true, domain.PermScratchpadWrite: true,
+		}},
+		{"editor", domain.Actor{Type: "user", Role: domain.RoleEditor}, map[domain.Permission]bool{
+			domain.PermGraphRead: true, domain.PermGraphWrite: true, domain.PermGraphRetire: true,
+			domain.PermScratchpadRead: true, domain.PermScratchpadWrite: true,
+		}},
+		{"viewer", domain.Actor{Type: "user", Role: domain.RoleViewer}, map[domain.Permission]bool{
+			domain.PermGraphRead: true, domain.PermScratchpadRead: true,
+		}},
+		{"user unknown role", domain.Actor{Type: "user", Role: "superuser"}, nil},
+		{"token read", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead}}, map[domain.Permission]bool{
+			domain.PermGraphRead: true,
+		}},
+		{"token write only", domain.Actor{Type: "token", Scopes: []string{domain.ScopeWrite}}, map[domain.Permission]bool{
+			domain.PermGraphWrite: true,
+		}},
+		{"token read+write", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite}}, map[domain.Permission]bool{
+			domain.PermGraphRead: true, domain.PermGraphWrite: true,
+		}},
+		{"token full", domain.Actor{Type: "token", Scopes: []string{domain.ScopeRead, domain.ScopeWrite, domain.ScopeRetire, domain.ScopeAudit}}, map[domain.Permission]bool{
+			domain.PermGraphRead: true, domain.PermGraphWrite: true, domain.PermGraphRetire: true, domain.PermAuditRead: true,
+		}},
+		{"token scratchpad read+write", domain.Actor{Type: "token", Scopes: []string{domain.ScopeScratchpadRead, domain.ScopeScratchpadWrite}}, map[domain.Permission]bool{
+			domain.PermScratchpadRead: true, domain.PermScratchpadWrite: true,
+		}},
+		{"token unknown scope", domain.Actor{Type: "token", Scopes: []string{"admin"}}, nil},
+		{"empty actor", domain.Actor{}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			checks := []struct {
-				perm domain.Permission
-				want bool
-			}{
-				{domain.PermGraphRead, tc.read},
-				{domain.PermGraphWrite, tc.write},
-				{domain.PermGraphRetire, tc.retire},
-				{domain.PermAuditRead, tc.audit},
-				{domain.PermUsersManage, tc.usersManage},
-				{domain.PermTokensManage, tc.tokensManage},
-			}
-			for _, c := range checks {
-				if got := tc.actor.Can(c.perm); got != c.want {
-					t.Errorf("Can(%s) = %v, want %v", c.perm, got, c.want)
+			for _, perm := range all {
+				if got := tc.actor.Can(perm); got != tc.want[perm] {
+					t.Errorf("Can(%s) = %v, want %v", perm, got, tc.want[perm])
 				}
 			}
 		})
+	}
+
+	// System actors are always authorized even though they do not carry an
+	// explicit permission list.
+	for _, perm := range all {
+		if !((domain.Actor{Type: "system"}).Can(perm)) {
+			t.Errorf("system actor cannot %s", perm)
+		}
 	}
 }
 
 func TestActorPermissions(t *testing.T) {
 	perms := domain.Actor{Type: "user", Role: domain.RoleAdmin}.Permissions()
-	if len(perms) != 6 {
-		t.Fatalf("admin permissions = %v, want 6 entries", perms)
+	if len(perms) != 8 {
+		t.Fatalf("admin permissions = %v, want 8 entries", perms)
 	}
 	// Unknown scopes contribute nothing; duplicates collapse.
 	perms = domain.Actor{Type: "token", Scopes: []string{

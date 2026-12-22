@@ -37,7 +37,7 @@ func testServer(t *testing.T) *httptest.Server {
 	}
 	admin := domain.Actor{Type: "user", ID: pair.User.ID, Name: pair.User.Username, Role: domain.RoleAdmin}
 	tok, err := svc.CreateAPIToken(ctx, admin, "cli-test",
-		[]string{domain.ScopeRead, domain.ScopeWrite, domain.ScopeRetire, domain.ScopeAudit}, nil, "r")
+		[]string{domain.ScopeRead, domain.ScopeWrite, domain.ScopeRetire, domain.ScopeAudit, domain.ScopeScratchpadRead, domain.ScopeScratchpadWrite}, nil, "r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,6 +167,95 @@ func TestExportImportViaCLI(t *testing.T) {
 	}
 	if !strings.Contains(out, `"valid"`) {
 		t.Fatalf("dry-run output: %q", out)
+	}
+}
+
+func TestScratchpadLifecycleViaCLI(t *testing.T) {
+	testServer(t)
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "scratchpad.json")
+	doc := `{
+	  "schema_version": 1,
+	  "meta": {"title": "CLI architecture", "subtitle": "scratchpad lifecycle"},
+	  "zones": [{"id": "host", "type": "host", "label": "Host / VM"}],
+	  "nodes": [
+	    {"id": "nginx", "type": "process", "title": "nginx", "zone": "host"},
+	    {"id": "php-fpm", "type": "process", "title": "PHP-FPM", "zone": "host"}
+	  ],
+	  "edges": [{"id": "fastcgi", "source": "nginx", "target": "php-fpm", "type": "request", "label": "FastCGI", "port": 9000}],
+	  "panels": [{"id": "notes", "title": "Notes", "bullets": ["visual draft only"]}],
+	  "layout": {"mode": "auto"}
+	}`
+	if err := os.WriteFile(docPath, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := run(t, "scratchpad", "validate", "--file", docPath)
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	var report struct {
+		Valid bool `json:"valid"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil || !report.Valid {
+		t.Fatalf("validate output: %q err %v", out, err)
+	}
+
+	out, err = run(t, "scratchpad", "create", "--file", docPath, "--idempotency-key", "cli-scratchpad")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var createEnv struct {
+		Data domain.Scratchpad `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &createEnv); err != nil || createEnv.Data.ID == "" {
+		t.Fatalf("create output: %q err %v", out, err)
+	}
+	id := createEnv.Data.ID
+
+	out, err = run(t, "-o", "text", "scratchpad", "list")
+	if err != nil {
+		t.Fatalf("text list: %v", err)
+	}
+	if !strings.Contains(out, "TITLE") || !strings.Contains(out, "CLI architecture") {
+		t.Fatalf("text list missing scratchpad table: %q", out)
+	}
+
+	out, err = run(t, "scratchpad", "export", id)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if !strings.Contains(out, `"schema_version": 1`) || !strings.Contains(out, `"CLI architecture"`) {
+		t.Fatalf("export output: %q", out)
+	}
+
+	updated := strings.Replace(doc, "CLI architecture", "CLI architecture v2", 1)
+	if err := os.WriteFile(docPath, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run(t, "scratchpad", "update", id, "--file", docPath, "--version", "1")
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	var sp domain.Scratchpad
+	if err := json.Unmarshal([]byte(out), &sp); err != nil || sp.Version != 2 || sp.Title != "CLI architecture v2" {
+		t.Fatalf("update output: %q err %v", out, err)
+	}
+
+	out, err = run(t, "scratchpad", "archive", id, "--version", "2")
+	if err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	if err := json.Unmarshal([]byte(out), &sp); err != nil || sp.ArchivedAt == nil {
+		t.Fatalf("archive output: %q err %v", out, err)
+	}
+	out, err = run(t, "scratchpad", "unarchive", id, "--version", "3")
+	if err != nil {
+		t.Fatalf("unarchive: %v", err)
+	}
+	sp = domain.Scratchpad{}
+	if err := json.Unmarshal([]byte(out), &sp); err != nil || sp.ArchivedAt != nil {
+		t.Fatalf("unarchive output: %q err %v", out, err)
 	}
 }
 

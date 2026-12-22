@@ -2,7 +2,8 @@
 
 Conditions that must hold for the system to be correct. Each entry
 names the invariant, where it is enforced, and why. Regression tests
-live in `internal/service/invariants_test.go` and
+live in `internal/service/invariants_test.go`,
+`internal/service/scratchpad_test.go` and
 `internal/store/sqlite/sqlite_test.go`.
 
 ## Transactions
@@ -47,6 +48,29 @@ live in `internal/service/invariants_test.go` and
 - `resources_fts` mirrors `resources` — maintained by triggers inside
   the same tx as any mutation.
 
+## Scratchpads
+
+- Scratchpads are visual documents only. No scratchpad write path may
+  insert, update or delete inventory `resources`/`relationships`; the
+  feature has separate `scratchpad:*` permissions for exactly this reason.
+- Canonical documents are strict schema-v1 JSON. Unknown fields, unknown
+  enum values, dangling node/zone references, duplicate element IDs,
+  coordinate/non-finite-number violations, explicit nulls in non-nullable
+  schema fields and obvious credential-shaped free text are rejected before
+  persistence.
+- Full document replacement is optimistic-concurrency guarded by
+  `If-Match`; mutation, version increment and audit share one write tx.
+- `layout.pins` is server-owned human layout state. It is read-only on
+  document create/update. A full replacement merges prior pins only when
+  their node IDs still exist; pins for removed nodes are dropped.
+- Layout autosave is the documented exception to normal stale-version
+  rejection: `base_version` is diagnostic, and the server merges pin
+  overlay state against the latest document inside the write tx. This is
+  safe only because pins are presentation state, never semantic content.
+- Archive is lifecycle state, not deletion. Archived scratchpads remain
+  readable by ID but are hidden from default lists and are read-only
+  until unarchived. There is no hard delete.
+
 ## Auth
 
 - At least one active admin exists at all times. The last-admin guard
@@ -78,7 +102,9 @@ live in `internal/service/invariants_test.go` and
   on all entity mutations.
 - `updated_at` on a returned entity equals the value written to the
   row (one timestamp per update).
-- List cursors are `(created_at, id)` — stable and total-ordered.
+- List cursors are `(sort timestamp, id)` — stable and total-ordered.
+  Inventory-style lists sort by `created_at`; scratchpad lists sort by
+  `updated_at` so recently changed drafts appear first.
 - Analysis responses are deterministic for a given database state:
   `LoadEdges` is ordered by `(created_at, id)` and `Neighbors` emits
   nodes in edge order — no map-iteration ordering leaks into output.

@@ -60,6 +60,16 @@ func (s *Server) routes() {
 	authed("POST /api/v1/api-tokens", s.createToken)
 	authed("DELETE /api/v1/api-tokens/{id}", s.revokeToken)
 
+	// Scratchpads.
+	authed("GET /api/v1/scratchpads", s.listScratchpads)
+	authed("POST /api/v1/scratchpads", s.createScratchpad)
+	authed("POST /api/v1/scratchpads/validate", s.validateScratchpad)
+	authed("GET /api/v1/scratchpads/{id}", s.getScratchpad)
+	authed("PUT /api/v1/scratchpads/{id}/document", s.updateScratchpadDocument)
+	authed("PATCH /api/v1/scratchpads/{id}/layout", s.updateScratchpadLayout)
+	authed("POST /api/v1/scratchpads/{id}/archive", s.archiveScratchpad)
+	authed("POST /api/v1/scratchpads/{id}/unarchive", s.unarchiveScratchpad)
+
 	// Resources.
 	authed("GET /api/v1/resources", s.listResources)
 	authed("POST /api/v1/resources", s.createResource)
