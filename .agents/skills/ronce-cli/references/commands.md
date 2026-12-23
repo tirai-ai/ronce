@@ -6,7 +6,7 @@ Global flags on every command:
 |---|---|---|
 | `-o, --output` | `json` | `json` or `text`; JSON is the stable, pipe-safe contract |
 | `--url` | `$RONCE_URL` | server base URL |
-| `--token` | `$RONCE_TOKEN` | `rnct_…` API token |
+| `--token` | `$RONCE_TOKEN` | `rnc_…` API token |
 
 Errors print to stderr and exit non-zero; see
 [errors.md](errors.md) for codes.
@@ -118,6 +118,28 @@ ronce import backup.json [--dry-run] [--skip-conflicts] [--idempotency-key K]
   untrusted documents.
 - `--skip-conflicts` skips resources/edges whose IDs already exist
   instead of failing `conflict`.
+
+## ronce scratchpad
+
+Agent-authored visual architecture drafts — never inventory writes. See
+[scratchpads.md](scratchpads.md) for the strict schema, pin semantics and a
+complete workflow.
+
+```sh
+ronce scratchpad list [--query text] [--include-archived] [--limit 100]
+ronce scratchpad get <id>
+ronce scratchpad validate --file scratchpad.json
+ronce scratchpad create --file scratchpad.json [--idempotency-key K]
+ronce scratchpad update <id> --file scratchpad-v2.json --version N
+ronce scratchpad export <id> [--file out.json]
+ronce scratchpad archive <id> --version N
+ronce scratchpad unarchive <id> --version N
+```
+
+Always `validate` before `create`/`update`; updates replace the complete
+document and require a fresh `--version`. Exported documents may contain
+server-owned `layout.pins`; strip that field before reusing them as input
+(`jq 'del(.layout.pins)'`).
 
 ## ronce mcp
 

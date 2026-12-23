@@ -46,10 +46,12 @@ const (
 
 // API token scopes.
 const (
-	ScopeRead   = "read"
-	ScopeWrite  = "write"
-	ScopeRetire = "retire"
-	ScopeAudit  = "audit"
+	ScopeRead            = "read"
+	ScopeWrite           = "write"
+	ScopeRetire          = "retire"
+	ScopeAudit           = "audit"
+	ScopeScratchpadRead  = "scratchpad_read"
+	ScopeScratchpadWrite = "scratchpad_write"
 )
 
 // Permission is a fine-grained capability checked by Actor.Can.
@@ -58,28 +60,32 @@ const (
 type Permission string
 
 const (
-	PermGraphRead    Permission = "graph:read"
-	PermGraphWrite   Permission = "graph:write"
-	PermGraphRetire  Permission = "graph:retire"
-	PermAuditRead    Permission = "audit:read"
-	PermUsersManage  Permission = "users:manage"
-	PermTokensManage Permission = "tokens:manage"
+	PermGraphRead       Permission = "graph:read"
+	PermGraphWrite      Permission = "graph:write"
+	PermGraphRetire     Permission = "graph:retire"
+	PermAuditRead       Permission = "audit:read"
+	PermUsersManage     Permission = "users:manage"
+	PermTokensManage    Permission = "tokens:manage"
+	PermScratchpadRead  Permission = "scratchpad:read"
+	PermScratchpadWrite Permission = "scratchpad:write"
 )
 
 // rolePermissions is the static role → permission matrix.
 var rolePermissions = map[string][]Permission{
-	RoleAdmin:  {PermGraphRead, PermGraphWrite, PermGraphRetire, PermAuditRead, PermUsersManage, PermTokensManage},
-	RoleEditor: {PermGraphRead, PermGraphWrite, PermGraphRetire},
-	RoleViewer: {PermGraphRead},
+	RoleAdmin:  {PermGraphRead, PermGraphWrite, PermGraphRetire, PermAuditRead, PermUsersManage, PermTokensManage, PermScratchpadRead, PermScratchpadWrite},
+	RoleEditor: {PermGraphRead, PermGraphWrite, PermGraphRetire, PermScratchpadRead, PermScratchpadWrite},
+	RoleViewer: {PermGraphRead, PermScratchpadRead},
 }
 
 // scopePermissions is the token scope → permission matrix. Scopes map
 // 1:1 to permissions: write does not imply read.
 var scopePermissions = map[string][]Permission{
-	ScopeRead:   {PermGraphRead},
-	ScopeWrite:  {PermGraphWrite},
-	ScopeRetire: {PermGraphRetire},
-	ScopeAudit:  {PermAuditRead},
+	ScopeRead:            {PermGraphRead},
+	ScopeWrite:           {PermGraphWrite},
+	ScopeRetire:          {PermGraphRetire},
+	ScopeAudit:           {PermAuditRead},
+	ScopeScratchpadRead:  {PermScratchpadRead},
+	ScopeScratchpadWrite: {PermScratchpadWrite},
 }
 
 // Actor identifies who performed an action: a browser user, an API

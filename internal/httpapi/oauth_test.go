@@ -232,8 +232,8 @@ func TestOAuthCallbackSuccess(t *testing.T) {
 		t.Fatalf("oauth_providers = %v", d["oauth_providers"])
 	}
 	perms, _ := d["permissions"].([]any)
-	if len(perms) != 1 || perms[0] != "graph:read" {
-		t.Fatalf("permissions = %v, want [graph:read] for provisioned viewer", perms)
+	if len(perms) != 2 || perms[0] != "graph:read" || perms[1] != "scratchpad:read" {
+		t.Fatalf("permissions = %v, want [graph:read scratchpad:read] for provisioned viewer", perms)
 	}
 	// Flow cookies are cleared after use.
 	if cookieValue(t, c, srv.URL, "ronce_oauth_state") != "" {

@@ -11,12 +11,14 @@ info:
       `/auth/setup`, `/auth/login` or an OAuth callback. Mutations must
       echo the readable `ronce_csrf` cookie in the `X-CSRF-Token` header.
     - **Bearer token** — `Authorization: Bearer rnc_...` API tokens with
-      `read`, `write`, `retire` and `audit` scopes.
+      `read`, `write`, `retire`, `audit`, `scratchpad_read` and
+      `scratchpad_write` scopes.
 
     Authorization is a static permission matrix: roles
     (`admin`/`editor`/`viewer`) and token scopes each map to a fixed
     permission set (`graph:read`, `graph:write`, `graph:retire`,
-    `audit:read`, `users:manage`, `tokens:manage`). `/auth/me` reports
+    `audit:read`, `users:manage`, `tokens:manage`, `scratchpad:read`,
+    `scratchpad:write`). `/auth/me` reports
     the caller's resolved permissions.
 
     Updates and deletes require `If-Match: <version>` (optimistic
@@ -37,6 +39,7 @@ tags:
   - { name: kinds }
   - { name: audit }
   - { name: portability }
+  - { name: scratchpads }
 
 paths:
   /auth/setup:
@@ -351,7 +354,7 @@ paths:
                 name: { type: string }
                 scopes:
                   type: array
-                  items: { type: string, enum: [read, write, retire, audit] }
+                  items: { type: string, enum: [read, write, retire, audit, scratchpad_read, scratchpad_write] }
                 expires_at: { type: [string, "null"], format: date-time }
       responses:
         "201":
@@ -721,6 +724,162 @@ paths:
         "204":
           description: Gap exception removed
 
+
+  /scratchpads:
+    get:
+      tags: [scratchpads]
+      summary: List scratchpads
+      description: Archived scratchpads are hidden unless `include_archived=true`. Results are ordered by `updated_at` descending.
+      operationId: listScratchpads
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Title search }
+        - { name: include_archived, in: query, schema: { type: boolean } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+      responses:
+        "200":
+          description: Page of scratchpads
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadPageResponse" }
+    post:
+      tags: [scratchpads]
+      summary: Create an agent-authored visual scratchpad
+      description: |
+        Validates strictly against scratchpad schema v1. This never creates
+        inventory resources or relationships. `layout.pins` is server-owned
+        and is rejected on document writes. Accepts `Idempotency-Key`.
+      operationId: createScratchpad
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScratchpadDocumentPayload" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadResponse" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /scratchpads/validate:
+    post:
+      tags: [scratchpads]
+      summary: Strictly validate a scratchpad document without writing
+      operationId: validateScratchpad
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScratchpadDocumentPayload" }
+      responses:
+        "200":
+          description: Validation report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadValidationResponse" }
+
+  /scratchpads/{id}:
+    get:
+      tags: [scratchpads]
+      summary: Get scratchpad including canonical document and pins
+      operationId: getScratchpad
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Scratchpad
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /scratchpads/{id}/document:
+    put:
+      tags: [scratchpads]
+      summary: Replace complete scratchpad document (If-Match required)
+      description: |
+        Full semantic-document replacement used by agents. Human layout pins
+        are preserved when their node IDs still exist in the replacement and
+        dropped otherwise. Archived scratchpads are read-only.
+      operationId: updateScratchpadDocument
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScratchpadDocumentPayload" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadResponse" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /scratchpads/{id}/layout:
+    patch:
+      tags: [scratchpads]
+      summary: Merge human drag/pin layout state
+      description: |
+        Layout pins are an overlay and intentionally do not use normal stale-
+        version rejection: the server merges against the latest document and
+        drops pins for removed node IDs. `replace=true` makes `pins` the
+        complete desired pin set.
+      operationId: updateScratchpadLayout
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScratchpadLayoutInput" }
+      responses:
+        "200":
+          description: Layout merged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadLayoutResponse" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /scratchpads/{id}/archive:
+    post:
+      tags: [scratchpads]
+      summary: Archive scratchpad (If-Match required)
+      operationId: archiveScratchpad
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadResponse" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+
+  /scratchpads/{id}/unarchive:
+    post:
+      tags: [scratchpads]
+      summary: Unarchive scratchpad (If-Match required)
+      operationId: unarchiveScratchpad
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Unarchived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScratchpadResponse" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+
   /audit-events:
     get:
       tags: [audit]
@@ -868,7 +1027,7 @@ components:
     bearerToken:
       type: http
       scheme: bearer
-      description: rnc_* API token with read/write/retire/audit scopes
+      description: rnc_* API token with read/write/retire/audit/scratchpad_read/scratchpad_write scopes
 
   parameters:
     Id:
@@ -1263,6 +1422,282 @@ components:
         data:
           type: array
           items: { $ref: "#/components/schemas/Kind" }
+
+
+    ScratchpadDocumentPayload:
+      type: object
+      required: [document]
+      additionalProperties: false
+      properties:
+        document: { $ref: "#/components/schemas/ScratchpadDocument" }
+
+    ScratchpadDocument:
+      type: object
+      required: [schema_version, meta, nodes]
+      additionalProperties: false
+      description: |
+        Canonical visual document schema v1. It is independent from inventory.
+        IDs must match `^[a-z][a-z0-9_-]{0,63}$` and are unique across zones,
+        nodes, edges, annotations and panels. Maximums: 100 nodes, 150 edges,
+        20 zones, 20 annotations, 8 panels, 24 legend items, 192 KiB total document.
+      properties:
+        schema_version: { type: integer, enum: [1] }
+        meta: { $ref: "#/components/schemas/ScratchpadMeta" }
+        zones:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/ScratchpadZone" }
+        nodes:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/ScratchpadNode" }
+        edges:
+          type: array
+          maxItems: 150
+          items: { $ref: "#/components/schemas/ScratchpadEdge" }
+        annotations:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/ScratchpadAnnotation" }
+        panels:
+          type: array
+          maxItems: 8
+          items: { $ref: "#/components/schemas/ScratchpadPanel" }
+        legend: { $ref: "#/components/schemas/ScratchpadLegend" }
+        layout: { $ref: "#/components/schemas/ScratchpadLayout" }
+
+    ScratchpadMeta:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 160 }
+        subtitle: { type: string, maxLength: 300 }
+        footer: { type: string, maxLength: 300 }
+
+    ScratchpadTone:
+      type: string
+      enum: [neutral, cyan, emerald, purple, amber, rose]
+
+    ScratchpadZone:
+      type: object
+      required: [id, type, label]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: "^[a-z][a-z0-9_-]{0,63}$" }
+        type: { type: string, enum: [host, network, trust_boundary, group] }
+        label: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: string, maxLength: 500 }
+        tone: { $ref: "#/components/schemas/ScratchpadTone" }
+        style: { type: string, enum: [solid, dashed] }
+
+    ScratchpadNode:
+      type: object
+      required: [id, type, title]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: "^[a-z][a-z0-9_-]{0,63}$" }
+        type: { type: string, enum: [actor, process, service, database, state, artifact, external, note] }
+        title: { type: string, minLength: 1, maxLength: 160 }
+        subtitle: { type: string, maxLength: 180 }
+        zone: { type: string, description: Existing zone ID }
+        tone: { $ref: "#/components/schemas/ScratchpadTone" }
+        details:
+          type: array
+          maxItems: 12
+          items:
+            type: object
+            required: [text]
+            additionalProperties: false
+            properties:
+              text: { type: string, minLength: 1, maxLength: 240 }
+              tone: { type: string, enum: [neutral, cyan, emerald, purple, amber, rose, muted, accent] }
+        placement:
+          type: object
+          additionalProperties: false
+          description: Soft editorial hints; edge connectivity can override them. left/right bias first/last layers, while top/bottom/order bias vertical ordering.
+          properties:
+            region: { type: string, enum: [auto, top, bottom, left, right, center] }
+            order: { type: integer, minimum: 0, maximum: 999 }
+
+    ScratchpadEdge:
+      type: object
+      required: [id, source, target, type]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: "^[a-z][a-z0-9_-]{0,63}$" }
+        source: { type: string, description: Existing node ID }
+        target: { type: string, description: Existing node ID }
+        type: { type: string, enum: [request, dependency, data, filesystem, control, reference] }
+        label: { type: string, maxLength: 120 }
+        sublabel: { type: string, maxLength: 120 }
+        protocol: { type: string, maxLength: 60 }
+        transport: { type: string, enum: [tcp, udp, unix, ipc, internal] }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        tone: { $ref: "#/components/schemas/ScratchpadTone" }
+        dashed: { type: boolean }
+        direction: { type: string, enum: [forward, bidirectional] }
+
+    ScratchpadAnnotation:
+      type: object
+      required: [id, type, body]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: "^[a-z][a-z0-9_-]{0,63}$" }
+        type: { type: string, enum: [note, warning, decision, assumption, risk] }
+        title: { type: string, maxLength: 160 }
+        body: { type: string, minLength: 1, maxLength: 2000 }
+        zone: { type: string, description: Existing zone ID for zone-relative placement }
+        tone: { $ref: "#/components/schemas/ScratchpadTone" }
+        placement:
+          type: object
+          additionalProperties: false
+          properties:
+            region: { type: string, enum: [auto, top, bottom, left, right] }
+            order: { type: integer, minimum: 0, maximum: 999 }
+
+    ScratchpadPanel:
+      type: object
+      required: [id, title, bullets]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: "^[a-z][a-z0-9_-]{0,63}$" }
+        title: { type: string, minLength: 1, maxLength: 160 }
+        tone: { $ref: "#/components/schemas/ScratchpadTone" }
+        bullets:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items: { type: string, minLength: 1, maxLength: 300 }
+
+    ScratchpadLegend:
+      type: object
+      required: [mode]
+      additionalProperties: false
+      properties:
+        mode: { type: string, enum: [auto, custom] }
+        items:
+          type: array
+          maxItems: 24
+          items:
+            type: object
+            required: [label]
+            additionalProperties: false
+            properties:
+              label: { type: string, minLength: 1, maxLength: 120 }
+              symbol: { type: string, enum: [node, edge, boundary, note] }
+              tone: { $ref: "#/components/schemas/ScratchpadTone" }
+
+    ScratchpadLayout:
+      type: object
+      required: [mode]
+      additionalProperties: false
+      description: "`pins` appears in reads but is rejected on full-document writes."
+      properties:
+        mode: { type: string, enum: [auto] }
+        pins:
+          type: object
+          additionalProperties:
+            type: object
+            required: [x, y]
+            additionalProperties: false
+            properties:
+              x: { type: number }
+              y: { type: number }
+
+    ScratchpadSummary:
+      type: object
+      description: List representation; the potentially large canonical document is omitted.
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        source: { type: string, enum: [manual, agent, import] }
+        created_by_actor_id: { type: string }
+        created_by_actor_type: { type: string }
+        created_by_actor_name: { type: string }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        archived_at: { type: [string, "null"], format: date-time }
+
+    Scratchpad:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        document: { $ref: "#/components/schemas/ScratchpadDocument" }
+        source: { type: string, enum: [manual, agent, import] }
+        created_by_actor_id: { type: string }
+        created_by_actor_type: { type: string }
+        created_by_actor_name: { type: string }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        archived_at: { type: [string, "null"], format: date-time }
+    ScratchpadResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/Scratchpad" }
+    ScratchpadPageResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/ScratchpadSummary" }
+        next_cursor: { type: string }
+        has_more: { type: boolean }
+    ScratchpadValidationReport:
+      type: object
+      properties:
+        valid: { type: boolean }
+        errors:
+          type: array
+          items: { type: string }
+        counts:
+          type: object
+          properties:
+            nodes: { type: integer }
+            edges: { type: integer }
+            zones: { type: integer }
+            annotations: { type: integer }
+            panels: { type: integer }
+    ScratchpadValidationResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/ScratchpadValidationReport" }
+    ScratchpadLayoutInput:
+      type: object
+      additionalProperties: false
+      properties:
+        base_version: { type: integer, minimum: 0 }
+        replace: { type: boolean }
+        pins:
+          type: object
+          additionalProperties:
+            type: object
+            required: [x, y]
+            additionalProperties: false
+            properties:
+              x: { type: number }
+              y: { type: number }
+        unpin:
+          type: array
+          items: { type: string }
+    ScratchpadLayoutResult:
+      type: object
+      properties:
+        scratchpad: { $ref: "#/components/schemas/Scratchpad" }
+        dropped_pins:
+          type: array
+          items: { type: string }
+        stale_base_version:
+          type: boolean
+          description: Diagnostic only; layout is an overlay and stale base versions do not conflict.
+    ScratchpadLayoutResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/ScratchpadLayoutResult" }
 
     GraphDocument:
       type: object

@@ -325,16 +325,19 @@ export function GlossaryPage() {
         <Term
           name={
             <span className="inline-flex flex-wrap items-center gap-1">
-              {["read", "write", "retire", "audit"].map((s) => (
-                <Badge key={s} variant="outline" className="font-mono text-[10px] font-normal">
-                  {s}
-                </Badge>
-              ))}
+              {["read", "write", "retire", "audit", "scratchpad_read", "scratchpad_write"].map(
+                (s) => (
+                  <Badge key={s} variant="outline" className="font-mono text-[10px] font-normal">
+                    {s}
+                  </Badge>
+                ),
+              )}
             </span>
           }
           accent="rose"
         >
-          Token scopes — least privilege; default to <Code>read</Code> only.
+          Token scopes — least privilege; inventory and scratchpad permissions are independent, and
+          write scopes do not imply read.
         </Term>
         <Term name="idempotency key" accent="rose">
           Header on creates/imports making retries safe — a replayed key returns the original result

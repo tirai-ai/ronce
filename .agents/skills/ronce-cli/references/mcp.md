@@ -16,7 +16,7 @@ locally and forwards each call to `$RONCE_URL` with `$RONCE_TOKEN`:
       "args": ["mcp"],
       "env": {
         "RONCE_URL": "https://ronce.example.com",
-        "RONCE_TOKEN": "rnct_..."
+        "RONCE_TOKEN": "rnc_..."
       }
     }
   }
@@ -33,7 +33,7 @@ For hosts that speak MCP over HTTP (Claude Code / mcp-remote style):
     "ronce": {
       "type": "http",
       "url": "https://ronce.example.com/mcp",
-      "headers": { "Authorization": "Bearer rnct_..." }
+      "headers": { "Authorization": "Bearer rnc_..." }
     }
   }
 }
@@ -53,7 +53,9 @@ discovery is supported — bearer tokens only.
 `create_resource`, `update_resource`, `verify_resource`,
 `link_resources`, `update_relationship`, `unlink_resources`,
 `retire_resource`, `export_graph`, `validate_import`, `import_graph`,
-`get_audit_log`.
+`get_audit_log`, `list_scratchpads`, `get_scratchpad`,
+`validate_scratchpad`, `create_scratchpad`, `update_scratchpad`,
+`archive_scratchpad`, `unarchive_scratchpad`.
 
 Conventions mirror the CLI:
 
@@ -74,7 +76,13 @@ Conventions mirror the CLI:
   Use `get_documentation_gaps` with `include_ignored: true` to inspect
   exceptions. `restore_documentation_gap` takes `id` and `issue` and
   re-enables the check. Both mutations require the write scope.
-- `create_resource` and `import_graph` accept `idempotency_key`.
+- `create_resource`, `import_graph` and `create_scratchpad` accept
+  `idempotency_key`.
+- Scratchpads are visual drafts only, never inventory writes. Always call
+  `validate_scratchpad` before `create_scratchpad`/`update_scratchpad`;
+  updates replace the complete document. `layout.pins` is server-owned
+  human presentation state and is rejected in agent input — see
+  [scratchpads.md](scratchpads.md).
 - `get_blast_radius` reports *potential* impact — not a predicted outage.
 - `retire_resource` / `unlink_resources` need the `retire` scope and are
   soft deletes; there is no hard delete.

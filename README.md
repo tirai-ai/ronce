@@ -47,6 +47,17 @@ explicitly opt into containment propagation. Documented availability groups,
 quorum requirements and failover policies determine the simulated impact.
 Results describe potential impact, including uncertainty and truncation.
 
+### Scratchpads
+
+Scratchpads are agent-authored visual architecture drafts. Agents write a
+strictly validated JSON document through REST, MCP or the CLI; the Web UI
+renders it as an interactive themed canvas with zones, annotations, legend
+and narrative panels, plus JSON and poster-PNG export. They are visual
+workspace only — scratchpads never create or mutate inventory resources.
+Humans can drag nodes to pin presentation layout (autosaved), while agent
+full-document updates preserve pins whose node IDs still exist. Lifecycle
+is archive-only; there is no hard delete.
+
 ## Quick start (Docker Compose)
 
 ```sh
@@ -133,13 +144,15 @@ before building images or cutting a release.
 
 ```sh
 export RONCE_URL=http://localhost:8080
-export RONCE_TOKEN=rnct_...        # create in Settings → API Tokens
+export RONCE_TOKEN=rnc_...        # create in Settings → API Tokens
 
 ronce resource list --kind server
 echo '{"kind":"server","name":"web-01"}' | ronce resource create
 ronce resource get <id>
 ronce impact <id>                  # blast radius
 ronce export > backup.json
+ronce scratchpad validate --file scratchpad.json
+ronce scratchpad create --file scratchpad.json
 ronce mcp                          # stdio MCP bridge for agent hosts
 ```
 
@@ -170,11 +183,13 @@ See `docs/deployment.md`.
   roles and token scopes resolve to a fixed permission set enforced via
   `actor.Can(perm)` at the service layer.
 - API tokens: shown once, hashed at rest with a non-secret prefix,
-  scoped (`read`/`write`/`retire`/`audit`), revocable instantly.
+  scoped (`read`/`write`/`retire`/`audit`/`scratchpad_read`/`scratchpad_write`),
+  revocable instantly.
 - Login is rate-limited; setup is one-shot and protected by the
   bootstrap secret; the last admin cannot be demoted or disabled.
 - Graph properties reject credential-shaped keys (`password`,
-  `client_secret`, …). Never store secrets in inventory.
+  `client_secret`, …). Scratchpad free text is best-effort screened for
+  obvious credential material. Never store secrets in inventory or drafts.
 - One API replica owns the database; SQLite WAL on local storage only.
 
 ## Layout

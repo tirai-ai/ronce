@@ -113,7 +113,9 @@ export type Permission =
   | "graph:retire"
   | "audit:read"
   | "users:manage"
-  | "tokens:manage";
+  | "tokens:manage"
+  | "scratchpad:read"
+  | "scratchpad:write";
 
 export interface Me {
   actor: Actor;

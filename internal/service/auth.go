@@ -359,7 +359,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, actor domain.Actor, name s
 	if len(scopes) == 0 {
 		scopes = []string{domain.ScopeRead}
 	}
-	if err := validate.Var("scopes", scopes, "dive,oneof=read write retire audit"); err != nil {
+	if err := validate.Var("scopes", scopes, "dive,oneof=read write retire audit scratchpad_read scratchpad_write"); err != nil {
 		return nil, err
 	}
 	secret, prefix := auth.NewAPIToken()

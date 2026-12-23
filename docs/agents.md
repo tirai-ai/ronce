@@ -13,18 +13,23 @@ Scopes (least privilege — default to `read` only):
 | `write` | create + update resources and relationships |
 | `retire` | retire resources, delete relationships |
 | `audit` | read the audit log |
+| `scratchpad_read` | list/get/validate visual scratchpads |
+| `scratchpad_write` | create/update/archive visual scratchpads |
 
 Scopes resolve to a static permission matrix (`read`→`graph:read`,
-`write`→+`graph:write`, `retire`→+`graph:retire`, `audit`→+`audit:read`)
+`write`→`graph:write`, `retire`→`graph:retire`, `audit`→`audit:read`,
+`scratchpad_read`→`scratchpad:read`, `scratchpad_write`→`scratchpad:write`)
 enforced server-side via `actor.Can(perm)`; `users:manage` and
-`tokens:manage` exist only for admin browser sessions. `GET /auth/me`
-returns the caller's resolved `permissions`.
+`tokens:manage` exist only for admin browser sessions. Scopes do not
+imply each other: a write-only automation token cannot read unless the
+matching read scope is also granted. `GET /auth/me` returns the caller's
+resolved `permissions`.
 
 ## REST
 
 ```sh
 export RONCE_URL=https://ronce.example.com   # or http://localhost:8080
-export RONCE_TOKEN=rnct_...
+export RONCE_TOKEN=rnc_...
 
 curl -H "Authorization: Bearer $RONCE_TOKEN" \
      "$RONCE_URL/api/v1/resources?kind=server"
@@ -49,7 +54,7 @@ Example client config (Claude Code / mcp-remote style):
     "ronce": {
       "type": "http",
       "url": "https://ronce.example.com/mcp",
-      "headers": { "Authorization": "Bearer rnct_..." }
+      "headers": { "Authorization": "Bearer rnc_..." }
     }
   }
 }
@@ -61,7 +66,7 @@ Environment-configured, JSON-first — safe to pipe:
 
 ```sh
 export RONCE_URL=http://localhost:8080
-export RONCE_TOKEN=rnct_...
+export RONCE_TOKEN=rnc_...
 
 ronce resource list --kind server -o json
 ronce resource get <id>
@@ -72,6 +77,11 @@ ronce impact <id> --include-contains
 ronce export > graph.json
 ronce import graph.json --dry-run
 ronce import graph.json --skip-conflicts
+
+ronce scratchpad validate --file scratchpad.json
+ronce scratchpad create --file scratchpad.json --idempotency-key "$(uuidgen)"
+ronce scratchpad list
+ronce scratchpad export <scratchpad-id>
 ```
 
 ### MCP stdio bridge
@@ -86,7 +96,7 @@ authorization and audit:
     "ronce": {
       "command": "ronce",
       "args": ["mcp"],
-      "env": { "RONCE_URL": "https://ronce.example.com", "RONCE_TOKEN": "rnct_..." }
+      "env": { "RONCE_URL": "https://ronce.example.com", "RONCE_TOKEN": "rnc_..." }
     }
   }
 }
@@ -106,6 +116,120 @@ target kinds (`{"hosts": {"server": ["vm", "container", …]}, …}`).
 `invalid_edge`. `depends_on` is absent from the matrix and stays
 unconstrained; `contains` is additionally acyclic.
 
+## Scratchpads: agent-authored visual drafts
+
+Scratchpads are architecture-brief documents rendered by the Web UI as an
+interactive canvas plus a poster-style PNG export. They are **visual drafts
+only**: creating or updating one never creates inventory resources or
+relationships, and scratchpad nodes cannot be promoted into inventory. Use
+the separate graph tools for real inventory writes. This separation is why
+scratchpad permissions are independent scopes.
+
+Authoring is agent/API-only. Browser users can review, drag nodes to pin
+presentation layout, archive/unarchive, and export JSON/PNG, but cannot edit
+the semantic document in the UI.
+
+### Workflow
+
+1. Build a complete schema-v1 document.
+2. Call `validate_scratchpad` (or `ronce scratchpad validate`) and fix every
+   reported error. Validation is strict: unknown fields, unknown enum values,
+   dangling references, duplicate IDs, oversize documents and obvious secret
+   material are rejected.
+3. Create with `create_scratchpad` and an `idempotency_key`.
+4. Re-read with `get_scratchpad` before updating (list responses are
+   metadata summaries and intentionally omit the potentially large document).
+   `update_scratchpad` is a complete document replacement and requires
+   `expected_version`.
+5. Archive rather than delete. There is no hard delete.
+
+CLI equivalent:
+
+```sh
+ronce scratchpad validate --file scratchpad.json
+ronce scratchpad create --file scratchpad.json --idempotency-key "$(uuidgen)"
+v=$(ronce scratchpad get <id> | jq .version)
+ronce scratchpad update <id> --file scratchpad-v2.json --version "$v"
+v=$(ronce scratchpad get <id> | jq .version)
+ronce scratchpad archive <id> --version "$v"
+```
+
+REST endpoints mirror the tools: `POST /api/v1/scratchpads/validate`,
+`POST /api/v1/scratchpads`, `GET /api/v1/scratchpads/{id}`, `PUT
+/api/v1/scratchpads/{id}/document`, `POST /api/v1/scratchpads/{id}/archive`
+and `POST /api/v1/scratchpads/{id}/unarchive`. The layout endpoint `PATCH
+/api/v1/scratchpads/{id}/layout` is intended for the browser's drag
+autosave, not for agent authoring.
+
+### Document shape
+
+The canonical document is one strict JSON object with `schema_version: 1`,
+`meta`, `zones`, `nodes`, `edges`, `annotations`, `panels`, optional
+`legend`, and optional `layout`. IDs are lowercase stable identifiers
+matching `^[a-z][a-z0-9_-]{0,63}$` and must be unique across all element
+kinds.
+
+Controlled vocabularies:
+
+- node `type`: `actor`, `process`, `service`, `database`, `state`,
+  `artifact`, `external`, `note`
+- edge `type`: `request`, `dependency`, `data`, `filesystem`, `control`,
+  `reference`
+- zone `type`: `host`, `network`, `trust_boundary`, `group`
+- annotation `type`: `note`, `warning`, `decision`, `assumption`, `risk`
+- tone: `neutral`, `cyan`, `emerald`, `purple`, `amber`, `rose`
+
+Small example:
+
+```json
+{
+  "schema_version": 1,
+  "meta": {
+    "title": "Nginx native + PHP-FPM",
+    "subtitle": "PHP interpreter reached over TCP loopback",
+    "footer": "visual draft — not inventory"
+  },
+  "zones": [
+    {"id": "host", "type": "host", "label": "Host / VM", "tone": "amber", "style": "dashed"}
+  ],
+  "nodes": [
+    {"id": "browser", "type": "actor", "title": "Browser", "subtitle": "client"},
+    {"id": "nginx", "type": "process", "title": "nginx", "zone": "host", "tone": "cyan",
+     "details": [{"text": "listen :443"}, {"text": "fastcgi_pass 127.0.0.1:9000", "tone": "accent"}]},
+    {"id": "php-fpm", "type": "process", "title": "PHP-FPM", "zone": "host", "tone": "purple"}
+  ],
+  "edges": [
+    {"id": "browser-nginx", "source": "browser", "target": "nginx", "type": "request", "label": "HTTPS", "port": 443},
+    {"id": "fastcgi", "source": "nginx", "target": "php-fpm", "type": "request", "label": "FastCGI", "transport": "tcp", "port": 9000}
+  ],
+  "annotations": [
+    {"id": "socket-note", "type": "warning", "zone": "host", "title": "TCP socket",
+     "body": "Loopback TCP is explicit, but must not be exposed externally."}
+  ],
+  "panels": [
+    {"id": "request-flow", "title": "Request flow", "tone": "cyan",
+     "bullets": ["Browser → nginx :443", "nginx → PHP-FPM :9000"]}
+  ],
+  "layout": {"mode": "auto"}
+}
+```
+
+`layout.mode` is currently always `auto`. The renderer uses the semantic
+graph, zones and edges to auto-layout. Node `placement` hints are editorial,
+not coordinates: `left`/`right` bias nodes toward first/last layers, while
+`top`/`bottom`/`order` bias top-to-bottom ordering (lower orders higher)
+when they do not conflict with edge connectivity. Annotation placement
+controls zone-relative stacking.
+`layout.pins` is server-owned output containing human drag positions. It is
+rejected on create/update input. When an agent replaces a document, the
+server merges existing pins whose node IDs still exist and drops pins for
+removed nodes.
+
+Limits are deliberately bounded (100 nodes, 150 edges, 20 zones, 20
+annotations, 8 panels, 12 bullets per panel, 24 legend items, and 192 KiB
+total JSON). Keep text operational and non-sensitive — scratchpads are
+visible to every user role that can read them.
+
 ## Tools
 
 `search_resources`, `get_resource`, `list_relationships`,
@@ -113,7 +237,9 @@ unconstrained; `contains` is additionally acyclic.
 `get_blast_radius`, `get_documentation_gaps`, `ignore_documentation_gap`,
 `restore_documentation_gap`, `create_resource`, `update_resource`,
 `link_resources`, `update_relationship`, `unlink_resources`,
-`retire_resource`, `get_audit_log`.
+`retire_resource`, `get_audit_log`, `list_scratchpads`, `get_scratchpad`,
+`validate_scratchpad`, `create_scratchpad`, `update_scratchpad`,
+`archive_scratchpad`, `unarchive_scratchpad`.
 
 Conventions agents should follow:
 

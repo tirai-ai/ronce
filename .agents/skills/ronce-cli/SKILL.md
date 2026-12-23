@@ -1,6 +1,6 @@
 ---
 name: ronce-cli
-description: Query and mutate a Ronce infrastructure-inventory graph with the `ronce` CLI — search/get/create/update/retire resources, manage typed relationships (hosts, depends_on, contains…), run topology and blast-radius queries, export/import the graph. Use when asked to inspect or change infrastructure inventory, assess the impact of a failure or change, or script against a Ronce server.
+description: Query and mutate a Ronce infrastructure-inventory graph with the `ronce` CLI — search/get/create/update/retire resources, manage typed relationships (hosts, depends_on, contains…), run topology and blast-radius queries, export/import the graph, and author visual architecture scratchpads. Use when asked to inspect or change infrastructure inventory, assess the impact of a failure or change, draft architecture visuals, or script against a Ronce server.
 license: Apache-2.0
 compatibility: Requires the `ronce` binary on PATH and network access to a Ronce server; authenticates via the RONCE_URL and RONCE_TOKEN environment variables.
 metadata:
@@ -26,14 +26,15 @@ Install a released archive (linux/darwin/windows, amd64/arm64) or
 
 ```sh
 export RONCE_URL=https://ronce.example.com     # or http://localhost:8080
-export RONCE_TOKEN=rnct_...                    # created in Settings → API Tokens
+export RONCE_TOKEN=rnc_...                    # created in Settings → API Tokens
 ```
 
 `--url` / `--token` flags override env per command. Token scopes map
 1:1 to permissions — `write` does **not** imply `read`, so a token for
 read-then-write workflows needs `read`+`write` (add `retire` for
-retire/edge-delete, `audit` for the audit log). `forbidden` means a
-missing scope.
+retire/edge-delete, `audit` for the audit log). Scratchpad automation uses
+the independent `scratchpad_read`+`scratchpad_write` scopes; graph `write`
+does not cover them. `forbidden` means a missing scope.
 
 ## Command map
 
@@ -49,6 +50,7 @@ missing scope.
 | `ronce topology` | bounded subgraph around `--root` |
 | `ronce impact <id>` | blast radius of a failure |
 | `ronce export` / `ronce import <file>` | versioned JSON graph dump / restore |
+| `ronce scratchpad …` | validate/create/update/export/archive visual architecture drafts |
 | `ronce mcp` | stdio MCP bridge to the remote API |
 | `ronce version` | CLI + server versions |
 
@@ -70,8 +72,11 @@ Every flag and example: [references/commands.md](references/commands.md).
 - **`impact` reports *potential* impact** under explicit assumptions —
   do not present it as a predicted outage.
 - **`retire` is the only delete** — soft delete, no hard delete.
-- **Never put secrets in `properties`** — credential-shaped keys are
-  rejected (`secret_field`, 422).
+- **Never put secrets in `properties` or scratchpad text** —
+  credential-shaped keys/free text are rejected.
+- **Scratchpads are visual only.** Validate the strict document first,
+  replace complete documents with a fresh version, and never treat them as
+  inventory writes. See [references/scratchpads.md](references/scratchpads.md).
 
 ## References
 
@@ -79,5 +84,6 @@ Every flag and example: [references/commands.md](references/commands.md).
 |---|---|
 | [references/commands.md](references/commands.md) | Full flag-level command reference with examples |
 | [references/graph-model.md](references/graph-model.md) | Resource/relationship schemas, kind list by OSI layer, complete edge-rules matrix, import/export document format |
+| [references/scratchpads.md](references/scratchpads.md) | Scratchpad schema v1, controlled vocabularies, workflow, pin/layout semantics |
 | [references/errors.md](references/errors.md) | Error envelope, every error code, concurrency and idempotency semantics |
 | [references/mcp.md](references/mcp.md) | `ronce mcp` stdio bridge and HTTP MCP setup for agent hosts, tool list |

@@ -486,3 +486,97 @@ func joinComma(ss []string) string {
 	}
 	return out
 }
+
+// ---- Scratchpads ----
+
+func (c *Client) ListScratchpads(ctx context.Context, _ domain.Actor, f sqlite.ScratchpadFilter) (*sqlite.Page[domain.ScratchpadSummary], error) {
+	q := url.Values{}
+	if f.Query != "" {
+		q.Set("q", f.Query)
+	}
+	if f.IncludeArchived {
+		q.Set("include_archived", "true")
+	}
+	if f.Cursor != "" {
+		q.Set("cursor", f.Cursor)
+	}
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	body, _, err := c.do(ctx, "GET", "/scratchpads", q, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return dataPage[domain.ScratchpadSummary](body)
+}
+
+func (c *Client) GetScratchpad(ctx context.Context, _ domain.Actor, id string) (*domain.Scratchpad, error) {
+	body, _, err := c.do(ctx, "GET", "/scratchpads/"+url.PathEscape(id), nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var sp domain.Scratchpad
+	return &sp, json.Unmarshal(dataOf(body), &sp)
+}
+
+func (c *Client) ValidateScratchpad(ctx context.Context, _ domain.Actor, raw json.RawMessage) (*service.ScratchpadValidationReport, error) {
+	body, _, err := c.do(ctx, "POST", "/scratchpads/validate", nil,
+		map[string]json.RawMessage{"document": raw}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var report service.ScratchpadValidationReport
+	return &report, json.Unmarshal(dataOf(body), &report)
+}
+
+func (c *Client) CreateScratchpad(ctx context.Context, _ domain.Actor, _ string, raw json.RawMessage, idemKey string) (int, []byte, error) {
+	h := map[string]string{}
+	if idemKey != "" {
+		h["Idempotency-Key"] = idemKey
+	}
+	body, status, err := c.do(ctx, "POST", "/scratchpads", nil,
+		map[string]json.RawMessage{"document": raw}, h)
+	return status, body, err
+}
+
+func (c *Client) UpdateScratchpadDocument(ctx context.Context, _ domain.Actor, _, id string, raw json.RawMessage, expectedVersion int) (*domain.Scratchpad, error) {
+	body, _, err := c.do(ctx, "PUT", "/scratchpads/"+url.PathEscape(id)+"/document", nil,
+		map[string]json.RawMessage{"document": raw},
+		map[string]string{"If-Match": strconv.Itoa(expectedVersion)})
+	if err != nil {
+		return nil, err
+	}
+	var sp domain.Scratchpad
+	return &sp, json.Unmarshal(dataOf(body), &sp)
+}
+
+func (c *Client) UpdateScratchpadLayout(ctx context.Context, _ domain.Actor, _, id string, in service.ScratchpadLayoutInput) (*service.ScratchpadLayoutResult, error) {
+	body, _, err := c.do(ctx, "PATCH", "/scratchpads/"+url.PathEscape(id)+"/layout", nil, in, nil)
+	if err != nil {
+		return nil, err
+	}
+	var res service.ScratchpadLayoutResult
+	return &res, json.Unmarshal(dataOf(body), &res)
+}
+
+func (c *Client) ArchiveScratchpad(ctx context.Context, _ domain.Actor, _, id string, expectedVersion int) (*domain.Scratchpad, error) {
+	return c.setScratchpadArchive(ctx, id, expectedVersion, true)
+}
+
+func (c *Client) UnarchiveScratchpad(ctx context.Context, _ domain.Actor, _, id string, expectedVersion int) (*domain.Scratchpad, error) {
+	return c.setScratchpadArchive(ctx, id, expectedVersion, false)
+}
+
+func (c *Client) setScratchpadArchive(ctx context.Context, id string, expectedVersion int, archived bool) (*domain.Scratchpad, error) {
+	action := "unarchive"
+	if archived {
+		action = "archive"
+	}
+	body, _, err := c.do(ctx, "POST", "/scratchpads/"+url.PathEscape(id)+"/"+action, nil, nil,
+		map[string]string{"If-Match": strconv.Itoa(expectedVersion)})
+	if err != nil {
+		return nil, err
+	}
+	var sp domain.Scratchpad
+	return &sp, json.Unmarshal(dataOf(body), &sp)
+}

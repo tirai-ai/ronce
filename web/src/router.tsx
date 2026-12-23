@@ -169,6 +169,19 @@ export function buildRouter(queryClient: QueryClient) {
     validateSearch: (search) => v.parse(topologySearch, search),
     component: lazyRouteComponent(() => import("@/pages/topology"), "TopologyPage"),
   });
+  const scratchpadsRoute = createRoute({
+    getParentRoute: () => appRoute,
+    path: "/scratchpads",
+    component: lazyRouteComponent(() => import("@/pages/scratchpads"), "ScratchpadsPage"),
+  });
+  const scratchpadDetailRoute = createRoute({
+    getParentRoute: () => appRoute,
+    path: "/scratchpads/$id",
+    component: lazyRouteComponent(
+      () => import("@/pages/scratchpad-detail"),
+      "ScratchpadDetailPage",
+    ),
+  });
   const impactRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/impact",
@@ -201,6 +214,8 @@ export function buildRouter(queryClient: QueryClient) {
       inventoryRoute,
       resourceRoute,
       topologyRoute,
+      scratchpadsRoute,
+      scratchpadDetailRoute,
       impactRoute,
       glossaryRoute,
       auditRoute,
