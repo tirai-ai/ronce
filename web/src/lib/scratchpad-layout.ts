@@ -2,6 +2,7 @@ import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 import type {
   ScratchpadAnnotation,
   ScratchpadDocument,
+  ScratchpadEdge,
   ScratchpadNode,
   ScratchpadZone,
 } from "./scratchpad-types";
@@ -204,6 +205,139 @@ const layeredSpacingOptions = {
   "elk.layered.spacing.edgeEdgeBetweenLayers": "22",
 };
 
+type Box = Pick<PositionedScratchpadNode, "x" | "y" | "width" | "height">;
+
+const ROUTE_CLEARANCE = 10;
+
+// Counts axis-aligned segment/box overlaps, with the box inflated by the
+// clearance so routes do not hug cards.
+function segmentCrossings(points: ScratchpadPoint[], boxes: Box[]): number {
+  let hits = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    for (const box of boxes) {
+      if (
+        Math.max(a.x, b.x) > box.x - ROUTE_CLEARANCE &&
+        Math.min(a.x, b.x) < box.x + box.width + ROUTE_CLEARANCE &&
+        Math.max(a.y, b.y) > box.y - ROUTE_CLEARANCE &&
+        Math.min(a.y, b.y) < box.y + box.height + ROUTE_CLEARANCE
+      ) {
+        hits++;
+      }
+    }
+  }
+  return hits;
+}
+
+function polylineLength(points: ScratchpadPoint[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.abs(points[i].x - points[i - 1].x) + Math.abs(points[i].y - points[i - 1].y);
+  }
+  return total;
+}
+
+// Candidate positions for the middle leg of an orthogonal route: the centre
+// of the span plus a clearance-offset edge of every relevant obstacle.
+function channelCandidates(from: number, to: number, boxes: Box[], axis: "x" | "y"): number[] {
+  const channels = [(from + to) / 2];
+  for (const box of boxes) {
+    const start = axis === "x" ? box.x : box.y;
+    const end = start + (axis === "x" ? box.width : box.height);
+    channels.push(start - ROUTE_CLEARANCE * 2, end + ROUTE_CLEARANCE * 2);
+  }
+  return channels;
+}
+
+// Routes an edge between two boxes with at most three orthogonal legs. The
+// horizontal shape leaves through the facing sides; the vertical shape
+// leaves through any top/bottom combination, so a U-shaped detour around a
+// node on a straight line is available. The candidate with the fewest
+// obstacle crossings wins, then the shortest length.
+function routeAroundBoxes(source: Box, target: Box, obstacles: Box[]): ScratchpadPoint[] {
+  const sCx = source.x + source.width / 2;
+  const sCy = source.y + source.height / 2;
+  const tCx = target.x + target.width / 2;
+  const tCy = target.y + target.height / 2;
+  const candidates: ScratchpadPoint[][] = [];
+
+  const dirX = tCx >= sCx ? 1 : -1;
+  const startX = dirX > 0 ? source.x + source.width : source.x;
+  const endX = dirX > 0 ? target.x : target.x + target.width;
+  const gapLo = Math.min(startX, endX);
+  const gapHi = Math.max(startX, endX);
+  if ((endX - startX) * dirX > 0) {
+    const rows = obstacles.filter(
+      (box) =>
+        box.y < Math.max(sCy, tCy) + ROUTE_CLEARANCE &&
+        box.y + box.height > Math.min(sCy, tCy) - ROUTE_CLEARANCE,
+    );
+    for (const cx of channelCandidates(gapLo, gapHi, rows, "x")) {
+      if (cx <= gapLo || cx >= gapHi) continue;
+      candidates.push([
+        { x: startX, y: sCy },
+        { x: cx, y: sCy },
+        { x: cx, y: tCy },
+        { x: endX, y: tCy },
+      ]);
+    }
+  }
+
+  const columns = obstacles.filter(
+    (box) =>
+      box.x < Math.max(sCx, tCx) + ROUTE_CLEARANCE &&
+      box.x + box.width > Math.min(sCx, tCx) - ROUTE_CLEARANCE,
+  );
+  for (const startY of [source.y, source.y + source.height]) {
+    for (const endY of [target.y, target.y + target.height]) {
+      for (const cy of channelCandidates(startY, endY, columns, "y")) {
+        candidates.push([
+          { x: sCx, y: startY },
+          { x: sCx, y: cy },
+          { x: tCx, y: cy },
+          { x: tCx, y: endY },
+        ]);
+      }
+    }
+  }
+
+  let best = candidates[0];
+  let bestScore = Infinity;
+  for (const points of candidates) {
+    const score = segmentCrossings(points, obstacles) * 1e6 + polylineLength(points);
+    if (score < bestScore) {
+      best = points;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+// Human pins move nodes after ELK has routed the graph. ELK's sections are
+// still valid only when both endpoints are at their automatic positions and
+// no moved node sits on the path. Every other edge is routed again against
+// the current node boxes.
+function routeEdges(
+  edges: ScratchpadEdge[],
+  nodes: PositionedScratchpadNode[],
+  elkRoutes: Record<string, ScratchpadPoint[]>,
+): Record<string, ScratchpadPoint[]> {
+  const byId = new Map(nodes.map((n) => [n.node.id, n]));
+  const routes: Record<string, ScratchpadPoint[]> = {};
+  for (const edge of edges) {
+    const source = byId.get(edge.source);
+    const target = byId.get(edge.target);
+    if (!source || !target) continue;
+    const obstacles = nodes.filter((n) => n !== source && n !== target);
+    const elkRoute = elkRoutes[edge.id];
+    const clear =
+      elkRoute && !source.pinned && !target.pinned && segmentCrossings(elkRoute, obstacles) === 0;
+    routes[edge.id] = clear ? elkRoute : routeAroundBoxes(source, target, obstacles);
+  }
+  return routes;
+}
+
 // computeScratchpadLayout runs ELK over the semantic graph, then applies
 // human pins as absolute visual overrides. Zones are derived boundaries
 // rather than React Flow parents, which is deliberate: dragging a node out
@@ -292,7 +426,7 @@ export async function computeScratchpadLayout(
   // system used by React Flow. Keeping ELK's orthogonal route is important:
   // unlike a simple smooth-step midpoint path, it routes around sibling
   // cards instead of cutting through them.
-  const edgeRoutes: Record<string, ScratchpadPoint[]> = {};
+  const elkRoutes: Record<string, ScratchpadPoint[]> = {};
   for (const edge of result.edges ?? []) {
     if (!edge.id || !edge.sections?.length) continue;
     const offset = containerOffsets.get(edge.container ?? "root") ?? { x: 0, y: 0 };
@@ -309,7 +443,7 @@ export async function computeScratchpadLayout(
       for (const bend of section.bendPoints ?? []) push(bend);
       push(section.endPoint);
     }
-    if (points.length >= 2) edgeRoutes[edge.id] = points;
+    if (points.length >= 2) elkRoutes[edge.id] = points;
   }
   const pins = document.layout?.pins ?? {};
   const nodes = document.nodes.map((node) => {
@@ -326,6 +460,7 @@ export async function computeScratchpadLayout(
       pinned,
     };
   });
+  const edgeRoutes = routeEdges(document.edges ?? [], nodes, elkRoutes);
   const derived = deriveZonesAndAnnotations(
     nodes,
     document.zones ?? [],

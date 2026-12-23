@@ -153,3 +153,65 @@ describe("computeScratchpadLayout", () => {
     expect(zone.y + zone.height).toBeGreaterThanOrEqual(pin.y + nginx.height);
   });
 });
+
+function pairDocument(): ScratchpadDocument {
+  return {
+    schema_version: 1,
+    meta: { title: "Pinned routing" },
+    nodes: [node("left"), node("right"), node("guard")],
+    edges: [{ id: "left-right", source: "left", target: "right", type: "request" }],
+  };
+}
+
+describe("edge routing after human pins", () => {
+  it("re-routes an edge around a node pinned onto its path", async () => {
+    const auto = await computeScratchpadLayout(pairDocument());
+    const left = auto.nodes.find((n) => n.node.id === "left")!;
+    const guard = auto.nodes.find((n) => n.node.id === "guard")!;
+    const centerY = left.height / 2;
+
+    // Left and right sit on one line; the guard is dropped across the middle
+    // of that straight path, so every direct route would cut through it.
+    const layout = await computeScratchpadLayout({
+      ...pairDocument(),
+      layout: {
+        mode: "auto",
+        pins: {
+          left: { x: 0, y: 0 },
+          right: { x: 800, y: 0 },
+          guard: { x: 400 - guard.width / 2, y: centerY - guard.height / 2 },
+        },
+      },
+    });
+    const route = layout.edgeRoutes["left-right"];
+    const box = layout.nodes.find((n) => n.node.id === "guard")!;
+
+    expect(route.length).toBeGreaterThan(2);
+    for (let i = 1; i < route.length; i++) {
+      const a = route[i - 1];
+      const b = route[i];
+      const hits =
+        Math.max(a.x, b.x) > box.x &&
+        Math.min(a.x, b.x) < box.x + box.width &&
+        Math.max(a.y, b.y) > box.y &&
+        Math.min(a.y, b.y) < box.y + box.height;
+      expect(hits).toBe(false);
+    }
+  });
+
+  it("starts an edge from the current box of a pinned endpoint", async () => {
+    const auto = await computeScratchpadLayout(pairDocument());
+    const left = auto.nodes.find((n) => n.node.id === "left")!;
+    const pin = { x: left.x, y: left.y + 240 };
+
+    const layout = await computeScratchpadLayout({
+      ...pairDocument(),
+      layout: { mode: "auto", pins: { left: pin } },
+    });
+    const route = layout.edgeRoutes["left-right"];
+    const moved = layout.nodes.find((n) => n.node.id === "left")!;
+
+    expect(route[0].x).toBeCloseTo(moved.x + moved.width, 3);
+    expect(route[0].y).toBeCloseTo(moved.y + moved.height / 2, 3);
+  });
+});

@@ -328,7 +328,6 @@ function toFlow(
       style: { width: n.width, height: n.height, zIndex: 2 },
     });
   }
-  const pinnedIds = new Set(layout.nodes.filter((n) => n.pinned).map((n) => n.node.id));
   return {
     nodes: flowNodes,
     edges: edges.map((edge) => {
@@ -345,14 +344,9 @@ function toFlow(
         type: "scratchEdge",
         data: {
           edge,
-          // ELK routes are authoritative only while both endpoints are in
-          // their automatic positions. A human-pinned endpoint invalidates
-          // the precomputed obstacle-aware route, so fall back to React
-          // Flow's local smooth-step routing for that edge.
-          points:
-            pinnedIds.has(edge.source) || pinnedIds.has(edge.target)
-              ? undefined
-              : layout.edgeRoutes[edge.id],
+          // Routes are computed after pins are applied, so they always match
+          // the current node boxes.
+          points: layout.edgeRoutes[edge.id],
         },
         markerEnd: marker,
         markerStart: edge.direction === "bidirectional" ? marker : undefined,
